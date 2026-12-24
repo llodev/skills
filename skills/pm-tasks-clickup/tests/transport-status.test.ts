@@ -42,6 +42,8 @@ function taskWithout(name: string, key: string): Record<string, unknown> {
 
 const PARENT = "clickup_get_task.parent"; // t000000001, root, "to do", sandbox-a
 const PARENT_WITH_SUBTASKS = "clickup_get_task.parent.reassigned"; // t000000001, root, 2 subtasks
+// t000000001 after close: "complete", date_closed null, subtasks complete / to do / to do
+const PARENT_DONE_OPEN_SUBTASKS = "clickup_get_task.parent.closed_with_open_subtasks";
 const CHILD = "clickup_get_task.child"; // t000000002, parent t000000001, "to do", sandbox-a
 const CHILD_DONE = "clickup_get_task.child.complete"; // t000000002, "complete"
 const MOVED = "clickup_get_task.mover.moved"; // t000000004, root, "to do", sandbox-b
@@ -477,6 +479,19 @@ describe("taskClose", () => {
     const again = await done.transport.taskClose({ taskId: "t000000002" });
     expect(again).toEqual({ ok: true, data: { closed: true } });
     expect(done.calls).toEqual([getTask("t000000002")]);
+  });
+
+  it("a done parent with open subtasks is already closed: read by status, date_closed stays null", async () => {
+    // Live capture: the parent is "complete", two of its subtasks are still "to do".
+    const parent = task(PARENT_DONE_OPEN_SUBTASKS);
+    expect(parent.date_closed).toBeNull();
+    const subtasks = parent.subtasks as Array<{ status: string }>;
+    expect(subtasks.map((s) => s.status)).toEqual(["complete", "to do", "to do"]);
+
+    const { transport, calls } = setup({ clickup_get_task: parent });
+    const result = await transport.taskClose({ taskId: "t000000001" });
+    expect(result).toEqual({ ok: true, data: { closed: true } });
+    expect(calls).toEqual([getTask("t000000001")]);
   });
 
   it("a task at the pinned closed status counts as closed: no write, never turned into done", async () => {
