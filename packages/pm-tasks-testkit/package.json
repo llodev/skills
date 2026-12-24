@@ -1,7 +1,7 @@
 {
   "name": "@llodev/pm-tasks-testkit",
   "version": "0.3.0",
-  "description": "In-memory fakes for the 7 canonical pm-tasks CRUD verbs (task.create, task.move, task.close, task.due-date.set, task.assignee.add, task.comment.add, checklist.check). Useful for testing custom skills/adapters without hitting real MCP servers.",
+  "description": "In-memory fakes for the 7 canonical pm-tasks CRUD verbs (task.create, task.move, task.close, task.due-date.set, task.assignee.add, task.comment.add, checklist.check). Useful for testing custom skills/adapters without hitting real MCP servers. Also a strict recording MCP stub, a fixture loader and a fixture sanitizer for testing transports against captured MCP responses.",
   "license": "MIT",
   "homepage": "https://github.com/llodev/skills/tree/main/packages/pm-tasks-testkit",
   "repository": {
@@ -44,7 +44,9 @@
     "pm-tasks",
     "testkit",
     "fakes",
-    "in-memory"
+    "in-memory",
+    "mcp",
+    "fixtures"
   ],
   "devDependencies": {
     "vitest": "^5.1.2"

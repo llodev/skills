@@ -86,3 +86,14 @@ export function createFakeAdapter(opts?: FakeAdapterOptions): FakeAdapter {
     reset: () => store.clear(),
   };
 }
+
+export { createMcpStub } from "./mcp/stub.js";
+export type {
+  McpAllowedKeys,
+  McpCallRecord,
+  McpResponseFn,
+  McpStub,
+  McpStubCaller,
+} from "./mcp/stub.js";
+export { createFixtureLoader, findFixtureLeaks, scanFixtures } from "./mcp/fixtures.js";
+export type { FixtureLeakRules } from "./mcp/fixtures.js";

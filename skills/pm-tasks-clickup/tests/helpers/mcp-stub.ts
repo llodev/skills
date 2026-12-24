@@ -1,20 +1,13 @@
-import { readFileSync } from "node:fs";
 import { expect } from "vitest";
+import { createFixtureLoader, createMcpStub } from "@llodev/pm-tasks-testkit";
+import type { McpCallRecord, McpResponseFn } from "@llodev/pm-tasks-testkit";
 import type { McpCaller } from "../../src/transport-clickup.js";
 
-export interface CallRecord {
-  tool: string;
-  args: Record<string, unknown>;
-}
-
-/** A per-call response: evaluated with the call's args on every call to that tool. */
-export type ResponseFn = (args: Record<string, unknown>) => unknown;
+export type CallRecord = McpCallRecord;
+export type ResponseFn = McpResponseFn;
 
 /** Read a sanitized MCP capture from `tests/fixtures/mcp/<name>.json`. */
-export function mcpFixture(name: string): unknown {
-  const url = new URL(`../fixtures/mcp/${name}.json`, import.meta.url);
-  return JSON.parse(readFileSync(url, "utf8")) as unknown;
-}
+export const mcpFixture = createFixtureLoader(new URL("../fixtures/mcp/", import.meta.url));
 
 /**
  * Allowed parameter keys per tool, copied from the live tool schemas
@@ -27,35 +20,12 @@ export const TOOL_KEYS: Record<string, Set<string>> = Object.fromEntries(
   ]),
 );
 
-/**
- * Build a recording McpCaller.
- *
- * - A tool missing from `allowedKeys` or from `responses` throws (unexpected call).
- * - An argument key outside the tool's allow-list throws, like the real schema.
- * - A function response is called with the args on every call (successive calls can differ).
- * - An `Error` response (or one returned by a function) is thrown.
- * - Any other value, including a plain `{error: "..."}` object, is returned as is.
- */
+/** The testkit's strict recording stub, with the ClickUp tool keys by default. */
 export function makeMcp(
   responses: Map<string, unknown>,
   allowedKeys: Record<string, Set<string>> = TOOL_KEYS,
 ): { mcp: McpCaller; calls: CallRecord[] } {
-  const calls: CallRecord[] = [];
-  const mcp: McpCaller = async (tool, args) => {
-    calls.push({ tool, args });
-    const allowed = allowedKeys[tool];
-    if (!allowed) throw new Error(`Unknown MCP tool: ${tool}`);
-    const unknownKeys = Object.keys(args).filter((k) => !allowed.has(k));
-    if (unknownKeys.length > 0) {
-      throw new Error(`${tool} received unknown keys: ${unknownKeys.join(", ")}`);
-    }
-    if (!responses.has(tool)) throw new Error(`Unexpected MCP call: ${tool}`);
-    const entry = responses.get(tool);
-    const resp = typeof entry === "function" ? (entry as ResponseFn)(args) : entry;
-    if (resp instanceof Error) throw resp;
-    return resp;
-  };
-  return { mcp, calls };
+  return createMcpStub(responses, allowedKeys);
 }
 
 /** Every recorded call carries the configured workspace id (the transport's `call` helper). */

@@ -245,6 +245,14 @@
     "package/dist/index.d.ts.map",
     "package/dist/index.js",
     "package/dist/index.js.map",
+    "package/dist/mcp/fixtures.d.ts",
+    "package/dist/mcp/fixtures.d.ts.map",
+    "package/dist/mcp/fixtures.js",
+    "package/dist/mcp/fixtures.js.map",
+    "package/dist/mcp/stub.d.ts",
+    "package/dist/mcp/stub.d.ts.map",
+    "package/dist/mcp/stub.js",
+    "package/dist/mcp/stub.js.map",
     "package/package.json"
   ],
   "pm-tasks-jira": [
