@@ -2,6 +2,8 @@
 
 In-memory fakes for the 7 canonical `pm-tasks` CRUD verbs. Drop this into your test suite to exercise skills or adapters that call `task.create`, `task.move`, `task.close`, `task.due-date.set`, `task.assignee.add`, `task.comment.add`, and `checklist.check` — without touching any real MCP server (Trello, Asana, Jira, etc.).
 
+It also ships the pieces for testing an adapter transport against **captured MCP responses**: a strict recording MCP stub, a fixture loader and a fixture sanitizer. See [Testing against captured MCP responses](#testing-against-captured-mcp-responses).
+
 ## Install
 
 ```sh
@@ -115,6 +117,75 @@ interface Task {
   meta: Record<string, unknown>;
 }
 ```
+
+## Testing against captured MCP responses
+
+A hand-written stub returns whatever its author assumed the server returns, so it can agree with a wrong transport: both read a flat `resp.id` while the live server wraps the result in an envelope, and every test stays green. Capture the real responses once, writes first, keep them as sanitized JSON fixtures and serve them through a stub that is as strict as the server.
+
+Fixtures are frozen snapshots. They catch wrong assumptions and regressions in your own code, not a server that changed later: that needs a live check.
+
+```ts
+import { createFixtureLoader, createMcpStub, scanFixtures } from "@llodev/pm-tasks-testkit";
+
+// tests/fixtures/mcp/<name>.json: one sanitized capture per file
+const fixture = createFixtureLoader(new URL("./fixtures/mcp/", import.meta.url));
+
+// Allowed argument keys per tool, copied from the live tool schemas
+const TOOL_KEYS = {
+  get_task: ["task_id", "workspace_id"],
+  update_task: ["task_id", "status", "workspace_id"],
+};
+
+const { mcp, calls } = createMcpStub(
+  new Map([
+    ["get_task", fixture("get_task.open")],
+    ["update_task", fixture("update_task")],
+  ]),
+  TOOL_KEYS,
+);
+
+const transport = createMyTransport({ mcp });
+await transport.taskClose({ taskId: "t1" });
+expect(calls.map((c) => c.tool)).toEqual(["get_task", "update_task"]);
+
+// Gate: no capture keeps personal data or a credential
+expect(
+  await scanFixtures(new URL("./fixtures/", import.meta.url), {
+    allowedEmails: ["user@example.com"],
+    forbiddenPatterns: [{ pattern: /pk_\d+_/i, label: "personal API token prefix" }],
+    forbiddenHosts: ["attachments.example.com"],
+    secretEnvVars: ["MY_TOOL_API_TOKEN"],
+  }),
+).toEqual([]);
+```
+
+### `createMcpStub(responses, allowedKeys): { mcp, calls }`
+
+`mcp(toolName, args)` resolves with the entry of `responses` for that tool, and `calls` records every call in order, including the ones that threw.
+
+| Situation                                                    | Result                                        |
+| ------------------------------------------------------------ | --------------------------------------------- |
+| Tool missing from `allowedKeys`                              | throws `Unknown MCP tool: <tool>`             |
+| Argument key outside the tool's allow-list                   | throws `<tool> received unknown keys: <keys>` |
+| Tool allowed but missing from `responses`                    | throws `Unexpected MCP call: <tool>`          |
+| Response is a function                                       | called with `args` on every call              |
+| Response is an `Error`, or a function returns one            | thrown                                        |
+| Any other value, including a plain `{ error: "..." }` object | returned as is                                |
+
+### `createFixtureLoader(dir): (name) => unknown`
+
+`dir` is a path or a `file:` URL of a directory (end the URL with `/`). The loader parses `<dir>/<name>.json` and throws when the file is missing or is not valid JSON.
+
+### `findFixtureLeaks(text, rules?)` and `scanFixtures(dir, rules?)`
+
+`findFixtureLeaks` returns the leaks found in one fixture's raw text. `scanFixtures` runs it over every `*.json` under `dir`, recursively, and returns `"<relative path>: <leak>"` entries. A missing directory throws, so a wrong path cannot pass as a clean scan.
+
+| Rule                | Flags                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `allowedEmails`     | every email address **not** in this list (with no list, every email)                                      |
+| `forbiddenPatterns` | each `{ pattern, label }` whose pattern matches; the finding is the `label`                               |
+| `forbiddenHosts`    | a URL whose parsed hostname equals one of these; a host inside another URL's path or query does not count |
+| `secretEnvVars`     | the current value of each environment variable, read at call time; the finding never contains the value   |
 
 ## Notes
 

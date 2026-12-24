@@ -56,6 +56,9 @@
   "dependencies": {
     "@llodev/pm-tasks-core": "workspace:^"
   },
+  "devDependencies": {
+    "@llodev/pm-tasks-testkit": "workspace:^"
+  },
   "publishConfig": {
     "access": "public"
   },

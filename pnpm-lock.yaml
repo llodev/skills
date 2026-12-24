@@ -178,6 +178,10 @@ importers:
       '@llodev/pm-tasks-core':
         specifier: workspace:^
         version: link:../pm-tasks-core
+    devDependencies:
+      '@llodev/pm-tasks-testkit':
+        specifier: workspace:^
+        version: link:../../packages/pm-tasks-testkit
 
   skills/pm-tasks-core:
     dependencies:
