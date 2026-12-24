@@ -116,7 +116,7 @@ jira (S1), linear (S2) and clickup (S3) shipped — no longer listed here. The r
 | S12-S13 | `pm-tasks-{wrike,smartsheet}`         | Enterprise but low mindshare; overlaps with Monday                            | mixed                                 | M-L                                          |
 
 > [!IMPORTANT]
-> Any new adapter must copy transport param names, enum values, **and response-envelope shape** verbatim from the real tool schema, and be live-dogfooded before promotion. Both halves are non-negotiable: the request guard (jira/linear have it) and the live-captured response fixture (trello has it) — see §3 for the coverage table.
+> Any new adapter must copy transport param names, enum values, **and response-envelope shape** verbatim from the real tool schema, and be live-dogfooded before promotion. Both halves are non-negotiable: the request guard (jira/linear have it) and the live-captured response fixture (trello has it) — see §3 for the coverage table and the [adapter authoring guide](adapter-authoring-guide.md) for the procedure.
 
 ---
 
