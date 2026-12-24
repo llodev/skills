@@ -374,7 +374,7 @@ const mcp: McpCaller = async (toolName, args) => {
 };
 ```
 
-If your runtime doesn't expose MCP, you can stub `mcp` with an in-memory fake for tests — see `@llodev/pm-tasks-testkit` (the testkit `createTestRuntime` plugs a fake McpCaller automatically).
+If your runtime doesn't expose MCP, stub `mcp` in tests with `createMcpStub` from `@llodev/pm-tasks-testkit`: a recording caller that rejects unknown tools and argument keys, fed with captured responses. The [adapter authoring guide](adapter-authoring-guide.md) has the rule for those captures.
 
 ### Minimal CI example
 
