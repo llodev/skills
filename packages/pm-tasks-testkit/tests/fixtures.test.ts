@@ -56,6 +56,26 @@ describe("findFixtureLeaks", () => {
     expect(findFixtureLeaks('{"id":"9013000001"}')).toEqual([]);
   });
 
+  it("finds the same emails as the pattern it replaces, in linear time", () => {
+    const pattern = /[\w.+-]+@[\w-]+\.[\w.]+/g;
+    for (const text of [
+      "a.b+c@host-1.example.org, x@y.z",
+      "no-at-sign.example.org",
+      "@host.org a@ a@host a@host. a@.org a@-.x",
+      "a@b@c.d e@f.g@h.i",
+      '{"email":"first@example.com","other":"second@sub.example.co.uk."}',
+      "trailing@example.com",
+    ]) {
+      const leaks = findFixtureLeaks(text).map((leak) => leak.replace(/^email /, ""));
+      expect(leaks, text).toEqual(text.match(pattern) ?? []);
+    }
+
+    const started = performance.now();
+    expect(findFixtureLeaks("+".repeat(200_000))).toEqual([]);
+    expect(findFixtureLeaks("a@".repeat(100_000))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("flags a forbidden pattern once, on every call, whatever its flags", () => {
     const text = '{"note":"pk_123456_abc pk_9_x"}';
     expect(findFixtureLeaks(text, RULES)).toEqual(["personal token prefix"]);

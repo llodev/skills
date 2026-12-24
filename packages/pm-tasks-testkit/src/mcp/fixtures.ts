@@ -25,7 +25,32 @@ export interface FixtureLeakRules {
   secretEnvVars?: readonly string[];
 }
 
-const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/g;
+const LOCAL_CHAR = /[\w.+-]/;
+const HOST_CHAR = /[\w-]/;
+const TAIL_CHAR = /[\w.]/;
+
+// Every `local@host.tail` in the text, the same matches as the pattern
+// /[\w.+-]+@[\w-]+\.[\w.]+/g. Scanned outward from each "@" so the time is
+// linear in the text: that pattern backtracks quadratically on a long run of
+// local-part characters with no "@" after it.
+function emailsIn(text: string): string[] {
+  const found: string[] = [];
+  // Matches do not overlap: one match's tail is never the next one's local part.
+  let lastEnd = 0;
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    let start = at;
+    while (start > lastEnd && LOCAL_CHAR.test(text.charAt(start - 1))) start--;
+    let dot = at + 1;
+    while (dot < text.length && HOST_CHAR.test(text.charAt(dot))) dot++;
+    if (start === at || dot === at + 1 || text.charAt(dot) !== ".") continue;
+    let end = dot + 1;
+    while (end < text.length && TAIL_CHAR.test(text.charAt(end))) end++;
+    if (end === dot + 1) continue;
+    found.push(text.slice(start, end));
+    lastEnd = end;
+  }
+  return found;
+}
 const URL_IN_TEXT = /https?:\/\/[^\s"'\\]+/g;
 
 // Each URL is parsed and its hostname compared exactly, so a host that only
@@ -56,7 +81,7 @@ function envValue(name: string): string | undefined {
 export function findFixtureLeaks(text: string, rules: FixtureLeakRules = {}): string[] {
   const leaks: string[] = [];
   const allowedEmails = new Set(rules.allowedEmails ?? []);
-  for (const [email] of text.matchAll(EMAIL)) {
+  for (const email of emailsIn(text)) {
     if (!allowedEmails.has(email)) leaks.push(`email ${email}`);
   }
   for (const { pattern, label } of rules.forbiddenPatterns ?? []) {
