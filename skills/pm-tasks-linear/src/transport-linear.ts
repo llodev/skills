@@ -107,14 +107,21 @@ export interface LinearTaskEstimateSetRequest {
   config: LinearEstimationConfig;
 }
 
+/** A verb whose data can also carry the warnings Linear gave on a write that landed. */
+type WithWarnings<Verb> = Verb extends (req: infer Req) => Promise<TransportResult<infer Data>>
+  ? (req: Req) => Promise<TransportResult<Data & { warnings?: string[] }>>
+  : Verb;
+
 /**
- * Linear transport type — identical to Transport but narrows taskEstimateSet
- * to accept LinearTaskEstimateSetRequest (uses linearTarget, not jiraTarget).
+ * Transport whose results can carry `data.warnings`, and whose taskEstimateSet takes
+ * LinearTaskEstimateSetRequest (linearTarget, not jiraTarget).
  */
-export type LinearTransport = Omit<Transport, "taskEstimateSet"> & {
+export type LinearTransport = {
+  [K in keyof Omit<Transport, "taskEstimateSet">]: WithWarnings<Transport[K]>;
+} & {
   taskEstimateSet?(
     req: LinearTaskEstimateSetRequest,
-  ): Promise<TransportResult<TaskEstimateSetResponse>>;
+  ): Promise<TransportResult<TaskEstimateSetResponse & { warnings?: string[] }>>;
 };
 
 // ---------------------------------------------------------------------------
@@ -570,14 +577,15 @@ export function createLinearTransport(opts: CreateLinearTransportOptions): Linea
         }
 
         const estLabel = `est:${slugify(n.humanReadable)}`;
-        try {
-          const written = await writeEstLabel(issue.id, issue.labels, estLabel);
-          if (!written.ok) throw new Error(JSON.stringify(written.details));
-          warnings.push(...(written.notes.warnings ?? []));
-        } catch (e) {
+        const label = await writeEstLabel(issue.id, issue.labels, estLabel).catch(failure);
+        if (label.ok) {
+          warnings.push(...(label.notes.warnings ?? []));
+        } else if (points == null) {
+          return label;
+        } else {
           // The points are the estimate; without the label they still count.
-          if (points == null) return failure(e);
-          warnings.push(`Label ${estLabel} was not written: ${(e as Error).message}`);
+          const reason = label.details?.message ?? label.details?.warnings;
+          warnings.push(`Label ${estLabel} was not written: ${String(reason)}`);
         }
         return {
           ok: true,

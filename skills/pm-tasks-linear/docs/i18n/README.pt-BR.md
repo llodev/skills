@@ -44,7 +44,7 @@ npx @llodev/pm-tasks-linear init
 
 A chave serve só para essa leitura e nunca é gravada no arquivo.
 
-**Sem chave:** peça ao seu agente, com o Linear MCP conectado, para criar o `.linear.json` do seu time. Em código, `runInit({ mcp })` faz o mesmo pelo MCP.
+**Sem chave:** peça ao seu agente, com o Linear MCP conectado, para criar o `.linear.json` do seu time. Em código, `runInit({ mcp, locale, pick, yesNo })` faz o mesmo pelo MCP; os três últimos respondem às perguntas, que sem eles vão para o terminal.
 
 O arquivo vai para `./.linear.json`; use `--output <caminho>` para outro lugar. A skill também lê a config global: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` ou `~/.config/llodev/pm-tasks/linear.json` no macOS e no Linux, `%APPDATA%\llodev\pm-tasks\linear.json` no Windows. `LLODEV_PM_TASKS_CONFIG_HOME` muda essa pasta.
 
@@ -73,7 +73,7 @@ npx @llodev/pm-tasks-linear init --doctor
 
 **Sub-issues como checklists:** O Linear não tem checklists nativas. Os itens de checklist do card genérico se tornam **sub-issues** (`CreateIssue` + `parent`). `checklist.check` move a sub-issue para o estado completado.
 
-**Estados por tipo:** O adaptador resolve estados por tipo (`unstarted`, `started`, `completed`, `canceled`) — nunca por nome. Os nomes de estado são dependentes de idioma e podem ser personalizados pelo time.
+**Estados por tipo:** O adaptador resolve estados por tipo (`unstarted`, `started`, `completed`, `canceled`), porque os times renomeiam e traduzem os nomes dos estados. Um nome só funciona quando você o digita exatamente como está no time.
 
 **Atribuição única:** O Linear suporta apenas um responsável por issue. `task.assignee.add` é uma operação de definição — substitui o responsável atual.
 

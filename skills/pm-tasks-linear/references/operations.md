@@ -115,3 +115,5 @@ Labels, assignee, estimate and priority at creation are chosen in Phases 4 and 5
 | `task.parent.set`   | `{ previousParentId: null, newParentId: "<issueId or null>" }`                        |
 | `task.estimate.set` | `{ normalized: NormalizedEstimate, fieldWritten: "estimate" or null }`                |
 | `task.sprint.set`   | `{ previousSprintRef: null, newSprintRef: "<cycleId>", "current" or "next" }`         |
+
+Any verb can add `warnings: string[]` to these, see § Answers and warnings.

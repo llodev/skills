@@ -63,7 +63,7 @@ The human-readable original is preserved via an idempotent `est:<slug>` label on
 ### Order of the writes
 
 1. `RetrieveEntities` reads the labels of the issue.
-2. `UpdateIssue` sends `estimate: { points }`, when `linearTarget` is `"points"`. A team with estimates turned off refuses it: the verb answers `NOT_APPLICABLE`, and no label is created. Set `linearTarget` to `"none"` to keep only the label.
+2. `UpdateIssue` sends `estimate: { points }`, when `linearTarget` is `"points"`. A team with estimates turned off refuses it: the verb answers `NOT_APPLICABLE`, and no label is created. See the end of this file to keep only the label.
 3. `UpdateIssue` adds the new `est:` label and removes older ones. Other labels stay:
 
 ```json
@@ -106,7 +106,7 @@ Fields in the `estimation` block:
   "estimation": {
     "strategy": "fibonacci", // one of the strategy names above
     "linearTarget": "points", // "points" | "none"
-    "enabled": true, // M2: always written explicitly by init
+    "enabled": true, // always written by init
     "scale": [1, 2, 3, 5, 8, 13], // optional; written by init for fibonacci, story_points and planning_poker
     "sizeMap": {
       // optional; present when strategy = "t_shirt"
@@ -120,4 +120,4 @@ Fields in the `estimation` block:
 }
 ```
 
-`enabled: false` → `task.estimate.set` returns `NOT_APPLICABLE`. Set to `true` only when the Linear team has estimation enabled (`init` reads the `estimateScale` of the team).
+`enabled: false` → `task.estimate.set` returns `NOT_APPLICABLE`. `init` writes `false` when the team has estimates turned off. To keep only the label in such a team, set `enabled: true` and `linearTarget: "none"` by hand.

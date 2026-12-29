@@ -505,7 +505,6 @@ export async function runInit(deps: InitDeps = {}): Promise<Record<string, unkno
         ...(scopeProjects.length > 0 ? { projects: scopeProjects } : {}),
       },
       rateLimit: { writesPerMinute: 30, commentsPerMinute: 10 },
-      auditLog: "./logs/linear/audit.log",
     };
   }
 

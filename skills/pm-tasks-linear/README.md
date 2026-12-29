@@ -44,7 +44,7 @@ npx @llodev/pm-tasks-linear init
 
 The key is used only for this read and is never written to the file.
 
-**Without a key:** ask your agent, with the Linear MCP connected, to create `.linear.json` for your team. From code, `runInit({ mcp })` does the same through the MCP.
+**Without a key:** ask your agent, with the Linear MCP connected, to create `.linear.json` for your team. From code, `runInit({ mcp, locale, pick, yesNo })` does the same through the MCP; the last three answer the prompts, which otherwise go to the terminal.
 
 The file goes to `./.linear.json`; use `--output <path>` for another place. The skill also reads the global config: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` or `~/.config/llodev/pm-tasks/linear.json` on macOS and Linux, `%APPDATA%\llodev\pm-tasks\linear.json` on Windows. `LLODEV_PM_TASKS_CONFIG_HOME` changes that folder.
 
@@ -73,7 +73,7 @@ npx @llodev/pm-tasks-linear init --doctor
 
 **Sub-issues as checklists:** Linear has no native checklist. Checklist items from the generic card become **sub-issues** (`CreateIssue` + `parent`). `checklist.check` moves the sub-issue to a completed-type state — it does not edit description text.
 
-**States by type:** The adapter resolves states by type string (`unstarted`, `started`, `completed`, `canceled`) — never by name. State names are locale-dependent and team-customizable.
+**States by type:** The adapter resolves states by type string (`unstarted`, `started`, `completed`, `canceled`), because teams rename and translate state names. A name works only when you type it exactly as the team has it.
 
 **Single assignee:** Linear supports one assignee per issue. `task.assignee.add` is a set operation — it replaces the current assignee.
 

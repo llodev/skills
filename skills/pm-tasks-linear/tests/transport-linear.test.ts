@@ -416,6 +416,36 @@ describe("task.estimate.set", () => {
     expect(labelOnly.res).toMatchObject({ ok: false, code: "AUTH_ERROR" });
   });
 
+  it("keeps the code when Linear does not apply a label-only estimate", async () => {
+    const warnings = ["The requested labels were not applied."];
+    const responses = {
+      ...created,
+      RetrieveEntities: issueWith([]),
+      UpdateIssue: (args: Record<string, unknown>) =>
+        args.labels ? { ...(LIVE.UpdateIssue as object), warnings } : LIVE.UpdateIssue,
+    };
+    const labelOnly = await run(
+      responses,
+      { estimation: { strategy: "story_points", linearTarget: "none", enabled: true } },
+      "none",
+    );
+    expect(labelOnly.res).toMatchObject({ ok: false, code: "NOT_APPLICABLE" });
+    expect((await run(responses)).res).toMatchObject({
+      ok: true,
+      data: { warnings: [`Label est:3 was not written: ${warnings[0]}`] },
+    });
+  });
+
+  it("passes on a warning of the points write", async () => {
+    const warnings = ["Something to know."];
+    const { res } = await run({
+      RetrieveEntities: issueWith([{ id: EST_3, name: "est:3" }]),
+      UpdateIssue: { ...(LIVE.UpdateIssue as object), warnings },
+    });
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.data.warnings).toEqual(warnings);
+  });
+
   it("creates no label in a team with estimates turned off", async () => {
     const { res, calls } = await run({
       ...created,

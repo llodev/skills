@@ -10,8 +10,8 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Linear. Authoritative formatting 
 
 ## Linear
 
-**NEVER treat an answer with `warnings` as a success.**
-`UpdateIssue` can return the issue and still skip a field: "The requested cycle was not applied because the team doesn't use cycles." Read `warnings` after every write, and report the field that was dropped.
+**NEVER ignore `warnings` in an answer.**
+`UpdateIssue` can return the issue and still skip a field: "The requested cycle was not applied because the team doesn't use cycles." On an update, "was not applied" is a failed write. Any other warning, and every warning on a create, goes in the report to the user, because the write itself landed.
 
 **NEVER fake checklists with `- [ ]` in description.**
 It is text with no state. Checklist items are **sub-issues** (`CreateIssue` with `parent: { id }`), and `checklist.check` moves the sub-issue to a completed state.

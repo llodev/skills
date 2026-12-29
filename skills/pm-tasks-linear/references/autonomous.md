@@ -56,7 +56,7 @@ The calling agent makes these checks before the first MCP call, and handles a re
 
 ## Audit log
 
-Every autonomous write adds one entry, in the format of core [`audit-log-format.md`](../../pm-tasks-core/references/audit-log-format.md). The runtime writes it to core's default location, `~/.local/share/llodev/pm-tasks/linear/audit.log`. An agent that writes the entries itself uses the same file.
+Every autonomous write adds one entry, in the format of core [`audit-log-format.md`](../../pm-tasks-core/references/audit-log-format.md). The runtime writes it to core's default location, `~/.local/share/llodev/pm-tasks/linear/audit.log`. An agent that writes the entries itself uses the same file. An `autonomous.auditLog` key from an older `init` is accepted and has no effect.
 
 ## Write-through flow
 

@@ -44,7 +44,7 @@ npx @llodev/pm-tasks-linear init
 
 La clave solo se usa para esa lectura y nunca se guarda en el archivo.
 
-**Sin clave:** pide a tu agente, con el Linear MCP conectado, que cree el `.linear.json` de tu equipo. Desde código, `runInit({ mcp })` hace lo mismo a través del MCP.
+**Sin clave:** pide a tu agente, con el Linear MCP conectado, que cree el `.linear.json` de tu equipo. Desde código, `runInit({ mcp, locale, pick, yesNo })` hace lo mismo a través del MCP; los tres últimos responden a las preguntas, que sin ellos van a la terminal.
 
 El archivo se guarda en `./.linear.json`; usa `--output <ruta>` para otro lugar. La skill también lee la config global: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` o `~/.config/llodev/pm-tasks/linear.json` en macOS y Linux, `%APPDATA%\llodev\pm-tasks\linear.json` en Windows. `LLODEV_PM_TASKS_CONFIG_HOME` cambia esa carpeta.
 
@@ -73,7 +73,7 @@ npx @llodev/pm-tasks-linear init --doctor
 
 **Sub-incidencias como listas de verificación:** Linear no tiene listas de verificación nativas. Los elementos de una lista de verificación de la tarjeta genérica se convierten en **sub-incidencias** (`CreateIssue` + `parent`). `checklist.check` mueve la sub-incidencia al estado completado.
 
-**Estados por tipo:** El adaptador resuelve estados por tipo (`unstarted`, `started`, `completed`, `canceled`) — nunca por nombre. Los nombres de estado dependen del idioma y pueden ser personalizados por el equipo.
+**Estados por tipo:** El adaptador resuelve estados por tipo (`unstarted`, `started`, `completed`, `canceled`), porque los equipos renombran y traducen los nombres de los estados. Un nombre solo funciona cuando lo escribes exactamente como está en el equipo.
 
 **Asignación única:** Linear admite un único asignado por incidencia. `task.assignee.add` es una operación de asignación — reemplaza al asignado actual.
 

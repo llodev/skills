@@ -196,7 +196,7 @@ Resolve `<task-ref>` from a URL, a key (`ENG-42`) or a UUID. For the first two, 
 
 ## Phase 7 — Plan-execution
 
-Match the plan's H3 headings against the open issues in scope, by exact and case-sensitive title, and return `{ found, missing, ambiguous }`. Code can use `requireConfig` and `discoverPlanTasks` from `@llodev/pm-tasks-core/plan-execution`; without code, apply the same rule by reading. List them with `ListIssues`, `view: { type: "Team", teamId, facet: "all" }`, `limit: 50`, and repeat with `skip` while `page.hasMore` is `true`. The default is 25, and an issue left on a later page looks `missing` and gets created twice.
+Match the plan's H3 headings against the open issues in scope, by exact and case-sensitive title, and return `{ found, missing, ambiguous }`. Code can use `requireConfig` and `discoverPlanTasks` from `@llodev/pm-tasks-core/plan-execution`; without code, apply the same rule by reading. List them with `ListIssues`, `view: { type: "Team", teamId, facet: "all" }`, `limit: 50`, and repeat with `skip` while `page.hasMore` is `true`. Drop the issues whose state type is `completed`, `canceled` or `duplicate`. The default is 25, and an issue left on a later page looks `missing` and gets created twice.
 
 The **calling agent** decides what to do with each bucket and owns the task loop; this skill only runs the verbs it asks for.
 
