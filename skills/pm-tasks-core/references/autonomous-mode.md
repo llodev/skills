@@ -48,6 +48,10 @@ Rate exceeded → `{ code: "RATE_LIMITED" }`.
 | forbidden verbs         | yes                    | no such method exists                                                                                |
 | `scope` and `rateLimit` | yes                    | **no**: the agent is the only check                                                                  |
 
+The runtime checks the ten canonical verbs. A verb that belongs to one adapter, such as a batch create, is not checked by its own name: the canonical verbs it calls are.
+
+Plan execution uses `task.move`, `task.comment.add` and `task.close`, plus `checklist.check` for steps. List all of them: a missing one leaves each task half updated.
+
 The runtime does not see the prompt, so `[autonomous]` and `--auto` do not reach it: code that runs unattended must set the variable. Without it the runtime assumes that a person approved the write, and `allow` does not apply.
 
 ## Hard-coded forbidden verbs (v1)
