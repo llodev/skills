@@ -51,14 +51,14 @@ Adapter for Jira within the `@llodev/pm-tasks-*` family. Use the core skill's ex
 | CRUD ops       | "check subtask N on KAN-1", "close KAN-2", "assign Alice to KAN-3", "comment on KAN-4", "set estimate on KAN-5" | Phase 6 (operations, direct verb dispatch)                                                                             |
 | Plan-execution | Plan file path in prompt (`docs/plans/*.md`), OR `--plan-exec` flag, OR plan reference paired with `.jira.json` | Phase 7 (discover existing issues via `discoverPlanTasks`; calling agent dispatches per-task verbs at task boundaries) |
 
-**What to read:** paste-only needs no reference. For CRUD and autonomous mode, read [`references/operations.md`](references/operations.md) before the first call. Read [`references/estimation.md`](references/estimation.md) only for `task.estimate.set`. Before any write, read [`anti-patterns/jira.md`](anti-patterns/jira.md).
+**What to read:** paste-only needs no reference of this skill. For MCP publish, CRUD and autonomous mode, read [`references/operations.md`](references/operations.md) before the first call. Read [`references/estimation.md`](references/estimation.md) only for `task.estimate.set`. Before any write, read [`anti-patterns/jira.md`](anti-patterns/jira.md).
 
 ## Jira model
 
 Jira issues have:
 
 - **Summary** (title, ≤255 chars; aim for ≤80 for board readability).
-- **Description** (Atlassian Document Format / ADF; transport sends markdown with `markdown: true`; do NOT attempt raw ADF construction).
+- **Description** (Atlassian Document Format / ADF; send markdown; do NOT attempt raw ADF construction).
 - **Issue type** — resolved from `.jira.json` `issueTypes{}`. Keys are canonical (`task`, `story`, `bug`, `epic`, `subtask`); each value is `{ id, name }` where `name` is the locale-specific type name verbatim (e.g. `{ id: "10003", name: "Tarefa" }` in pt-BR workspaces) and `id` is the stable reference. **NEVER hard-code type names** — always read from config.
 - **Subtasks** — one level deep. A Subtask **requires** a `parent` issue key at create time. Subtasks have **reduced fields**: `duedate` and `priority` are NOT applicable; `task.due-date.set` returns `NOT_APPLICABLE` on Subtasks.
 - **Transitions** — resolved at runtime via `getTransitionsForJiraIssue`, matched by `to.statusCategory.key` (`"new"` / `"indeterminate"` / `"done"`). **NEVER match by transition name** — names are locale-dependent and change with workflow customization.
@@ -74,7 +74,7 @@ Jira issues have:
 Apply the generic card from core's [`../pm-tasks-core/references/generic-card.md`](../pm-tasks-core/references/generic-card.md). Then map to Jira:
 
 - Title → issue `summary`.
-- Sections of the generic card → markdown headings in `description` (ADF handles them when sent with `markdown: true`).
+- Sections of the generic card → markdown headings in `description` (the server converts markdown to ADF).
 - "Implementation Checklist" + "Verification Checklist" → **Subtask summaries** (one Subtask per item; Jira supports one level only; Subtask `parent` = parent issue key).
 - Labels → `labels[]` array. Resolve from `.jira.json` `labels[]` or pass through raw.
 - Due date → `duedate` (YYYY-MM-DD; sliced from ISO 8601). **Not applicable for Subtasks** — omit silently. The typed transport `taskCreate` also maps the core `TaskCreateRequest.dueDate` to `duedate` — see [`references/operations.md`](references/operations.md) § Temporal handling for the create/start/close split.
@@ -89,7 +89,7 @@ Strict order: 5.1 read `.jira.json` (full file) → 5.2 preview & approval → 5
 
 MCP publish sequence:
 
-1. **Parent issue** — `createJiraIssue` with `cloudId`, `projectKey`, `issueTypeName` (v2: `issueType`; from `issueTypes.task`), `summary`, `description` (markdown; clientToken embedded as `[ct:<token>]` in description body).
+1. **Parent issue** — first search for `[ct:<token>]` with `searchJiraIssuesUsingJql`; if an issue has it, use that one, or a repeated publish creates a duplicate. Otherwise `createJiraIssue` with `cloudId`, `projectKey`, `issueTypeName` (v2: `issueType`; from `issueTypes.task`), `summary`, `description` (markdown; clientToken embedded as `[ct:<token>]` in description body).
 2. **Subtasks** — `createJiraIssue` per subtask with `issueTypeName` (v2: `issueType`; from `issueTypes.subtask`), `summary`, `parent: <parentKey>`. No `duedate` or `priority`.
 3. **Confirm** — display parent issue key + URL (`https://<site>/browse/<KEY>`) and each subtask key.
 
@@ -156,7 +156,7 @@ Flow:
 
 1. `normalizeEstimate(req.input, req.config)` (core helper, never throws) → `NormalizedEstimate`.
 2. Guard: if `jiraTarget === "story_points"` and `req.config.fieldId` is absent or empty → return `INVALID_REQUEST` with hint to enable Story Points in Board settings and re-run `pm-tasks-jira init`. No MCP calls made.
-3. `getJiraIssue({ cloudId, issueKey, fields: ["labels"] })` — read current labels.
+3. `getJiraIssue` with the issue key and `fields: ["labels"]` — read current labels.
 4. Strip all prior `est:*` labels; append `est:<slug>` where `slug = slugify(normalized.humanReadable)`.
 5. Build native field patch:
    - `jiraTarget === "story_points"` → `{ [req.config.fieldId]: n.points }`
@@ -240,11 +240,12 @@ Without an API token, build `.jira.json` from the MCP, show it to the user and w
 - `atlassianUserInfo` — verify MCP connection and get user email.
 - `getAccessibleAtlassianResources` — list sites; select `cloudId`.
 - `getVisibleJiraProjects` — select project by key + `id`.
-- `getJiraIssueTypeMetaWithFields` — discover issue types (builds `issueTypes{}` as `{id,name}` via structural flags + locale aliases), the valid fields per type (`fieldsByType`), and the Story Points field for estimation (`fieldId`, matched by name; default `customfield_10016`). Absent on basic boards → time tracking is used instead.
-- project `statuses` — discover board statuses (move/close targets) with their stable `category`.
-- locale is prompted; estimation strategy + write target stay coherent (point strategies never target time, time strategies never target story points).
+- `getJiraProjectIssueTypesMetadata` (v2: `listJiraProjectIssueTypesMetadata`) — list the issue types of the project. Fill `issueTypes{}` with the `{ id, name }` of each, names verbatim.
+- `getJiraIssueTypeMetaWithFields` — once per issue type: the valid fields (`fieldsByType`) and, for `task`, the Story Points field (`estimation.fieldId`, matched by name). When the field is absent, use a time strategy.
+- `listJiraStatuses` (v2 only) — `statuses[]` with their `category`. On v1, leave `statuses` out; it is optional, and moves resolve the category at runtime.
+- Ask for the locale and the estimation strategy. Point strategies never target time, and time strategies never target story points.
 
-Writes all resolved values (including `fieldId` if found) to `.jira.json`.
+`init` writes all resolved values (including `fieldId` if found) to `.jira.json`.
 
 Pass `--doctor` to run workspace health checks:
 

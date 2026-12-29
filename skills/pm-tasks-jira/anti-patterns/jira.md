@@ -6,10 +6,10 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Jira. Authoritative formatting + 
 
 ## Paste health and fallbacks
 
-| Healthy paste                                                                                    | If it degrades → fallback                                                                                    |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Use markdown headings in descriptions; Atlassian MCP renders them via ADF when `markdown: true`. | If heading rendering is inconsistent in a client, switch to bold section labels; avoid raw ADF construction. |
-| One level of Subtasks only; Jira does not support nested sub-subtasks.                           | Flatten deep task trees into sibling issues or separate epics/stories before publishing.                     |
+| Healthy paste                                                                  | If it degrades → fallback                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Use markdown headings in descriptions; the Atlassian MCP converts them to ADF. | If heading rendering is inconsistent in a client, switch to bold section labels; avoid raw ADF construction. |
+| One level of Subtasks only; Jira does not support nested sub-subtasks.         | Flatten deep task trees into sibling issues or separate epics/stories before publishing.                     |
 
 **Switching tools mid-thread:** re-load the new tool's adapter; do not carry Jira rules into Asana / Trello / Linear (see **Cross-tool** below).
 

@@ -1,6 +1,6 @@
 # Connecting the Atlassian MCP
 
-Read this when no Atlassian MCP tool is available, or when a tool named in this skill does not exist on the server.
+Read this when no Atlassian MCP tool is available, or when the tools or schemas of the server differ from this skill.
 
 Atlassian recommends `https://mcp.atlassian.com/v2/mcp`. It handles OAuth; the adapter never sees a token.
 

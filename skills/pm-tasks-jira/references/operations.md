@@ -2,7 +2,7 @@
 
 Verb → MCP tool mapping for `@llodev/pm-tasks-jira`. All verbs return the core result envelope; see [`../../pm-tasks-core/references/contract.md`](../../pm-tasks-core/references/contract.md) § Result envelope.
 
-> Tool arguments below are the ones the typed adapter sends. They are not confirmed against a live server. The input schema that the server offers wins; see [`mcp-setup.md`](mcp-setup.md).
+> Tool arguments named below come from the typed adapter and are not confirmed against a live server. The input schema that the server offers wins; see [`mcp-setup.md`](mcp-setup.md).
 
 ## Verb → MCP tool
 
@@ -61,7 +61,7 @@ Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifec
 | `labels`          | `labels[]`                                              | SKILL Phase 4/5, config-aware                       |
 | `priority`        | `priority` field if configured; else NOT_APPLICABLE     | SKILL Phase 4/5, if configured                      |
 
-**Start (move → WIP).** Jira has **no wired start-date field** in this adapter. The WIP move transitions the issue to the `indeterminate` status category (`task.move(key, "indeterminate")`) but stamps no date. A custom "start date" field could be written via `editJiraIssue` if a team configures one — this is an **not implemented**.
+**Start (move → WIP).** Jira has **no wired start-date field** in this adapter. The WIP move transitions the issue to the `indeterminate` status category (`task.move(key, "indeterminate")`) but stamps no date. A custom "start date" field could be written via `editJiraIssue` if a team configures one — this adapter does **not** do it.
 
 **Close (native — no overwrite).** Transition to the `done` category (`task.close` / `task.move(key, "done")`). Jira stamps `resolutiondate` server-side automatically — that is the **actual** completion. Leave `duedate` untouched: it stays = the **plan**, giving a planned-vs-actual comparison for free. **Never overwrite `duedate` at close** on Jira (unlike Trello, which has no auto timestamp). `resolutiondate` is read-only from the adapter's perspective — the adapter never writes it.
 
