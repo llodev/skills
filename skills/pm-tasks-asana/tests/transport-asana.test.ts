@@ -156,6 +156,12 @@ describe("createAsanaTransport — taskMove", () => {
     expect(calls.map((c) => c.tool)).toEqual(["get_task"]);
   });
 
+  it("reports a get_task error and writes nothing", async () => {
+    const { transport, calls } = setup({ get_task: new Error("429 rate limit") });
+    expect(await transport.taskMove(req)).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+    expect(calls.map((c) => c.tool)).toEqual(["get_task"]);
+  });
+
   it("reports an unexpected get_task shape and writes nothing", async () => {
     const { transport, calls } = setup({ get_task: {}, update_tasks: MOVED });
     expect(await transport.taskMove(req)).toMatchObject({ ok: false, code: "MCP_ERROR" });

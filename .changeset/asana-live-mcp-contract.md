@@ -11,6 +11,6 @@ The first live run of the adapter against Asana's hosted MCP server showed that 
 - `task.comment.add` sent `task` instead of `task_id`, and did not unwrap `data`.
 - A rejected task does not raise an error: it comes back in `failed[]`. The transport now returns `ok: false` for it, and also when the server updated nothing.
 
-`SKILL.md` and `references/operations.md` named the same wrong arguments and are corrected. The setup instructions no longer point at `claude-ai-asana-mcp`, an npm package that does not exist; they use Asana's hosted server, `https://mcp.asana.com/v2/mcp`.
+`SKILL.md` and `references/operations.md` named the same wrong arguments and are corrected. They also said to put `**Section**` labels in a plain-text field, where the asterisks show; MCP publish now uses `html_notes`. The config schema accepts the `openSectionAlias`, `wipSectionAlias` and `doneSectionAlias` defaults that `task.move` documents; it used to reject them. The setup instructions no longer point at `claude-ai-asana-mcp`, an npm package that does not exist; they use Asana's hosted server, `https://mcp.asana.com/v2/mcp`.
 
 The transport tests now run on responses captured from the live server.

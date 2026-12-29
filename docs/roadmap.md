@@ -85,7 +85,7 @@ Conformance has two independent halves, and the coverage today is uneven on both
 | **asana**   | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.12.1)                            |
 | **clickup** | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.0.0)                             |
 
-Request guards matter because the real tool schemas set `additionalProperties: false` — a wrong key is fatal, not ignored. Response fixtures matter because that is exactly what bit Trello. Only clickup and asana have both. The first live run of asana (v1.12.1) found all seven verbs broken: wrong argument names, a wrong response shape, and rejections in `failed[]` reported as success.
+Request guards matter because a wrong key is either fatal (`additionalProperties: false`) or dropped without a warning (Asana, inside `tasks[]`). Response fixtures matter because that is exactly what bit Trello. Only clickup and asana have both. The first live run of asana (v1.12.1) found all seven verbs broken: wrong argument names, a wrong response shape, and rejections in `failed[]` reported as success.
 
 1. **Capture** verbatim response shapes from each live MCP (jira, linear) for every write verb the adapter maps.
 2. **Replace** hand-authored stubs with the captured fixtures, and add the allowed-key request guard to trello so every adapter covers both halves.

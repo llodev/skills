@@ -22,6 +22,8 @@ Verb → MCP tool mapping for `@llodev/pm-tasks-asana`. All verbs return the cor
 - **An unknown item key is dropped without a warning.** An update whose only field is unknown answers `Updated 0 of 1 tasks.` with `failed: []`: treat an empty `data` as a failure. A create still creates the task: with `memberships` instead of `project_id` and `section_id`, the task lands in no project.
 - **A move answers `data: [{}]`**, with no gid.
 
+- **An unknown task GID answers `forbidden`,** not a not-found error, so the typed transport returns `AUTH_ERROR` for it.
+
 `add_comment` and `get_task` take `task_id` and answer `{ data: {...} }`.
 
 ## `task.move` — resolution rules
@@ -37,6 +39,8 @@ Resolution order for `targetList`:
 
 `add_projects` also needs the section's project: take it from the section's `projectAlias` in `.asana.json`. For a raw GID that is not in the config, the typed transport uses the task's only project and returns `INVALID_REQUEST` when the task is in none or in several.
 
+`add_projects` adds: a section of a project the task is **not** in puts the task in that project too, and it stays in the old one. To move a task between projects, send `remove_projects: [<oldProjectGid>]` in the same item.
+
 The resolved section GID MUST be in `autonomous.scope.sections` — otherwise the verb returns `{ ok: false, code: "OUT_OF_SCOPE" }`.
 
 Idempotency: fetch current task memberships before calling `update_tasks`. If the task is already in the target section, return `{ ok: true }` without an MCP write.
@@ -45,7 +49,7 @@ Idempotency: fetch current task memberships before calling `update_tasks`. If th
 
 Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifecycle-fidelity.md`](../../pm-tasks-core/references/lifecycle-fidelity.md) for Asana. **Create** is typed; **start** and **close** are interpretive guidance the agent applies in the Phase 5 / 5b flow.
 
-**Create (typed).** The core `TaskCreateRequest.dueDate` (ISO 8601) maps to `due_on` (`YYYY-MM-DD`) on `create_tasks` — wired in the typed transport (`src/transport-asana.ts` `taskCreate`). The remaining create-time fields are config-dependent and stay on the SKILL-orchestrated Phase 4/5 path (they need `.asana.json` custom-field resolution the config-free transport does not have):
+**Create (typed).** The core `TaskCreateRequest.dueDate` (ISO 8601) maps to `due_on` (`YYYY-MM-DD`) on `create_tasks` — wired in the typed transport (`src/transport-asana.ts` `taskCreate`). The remaining create-time fields are config-dependent and stay on the SKILL-orchestrated Phase 4/5 path (they need `.asana.json` custom-field resolution the typed transport does not do):
 
 | Core create field | Asana mapping                                                                                                                                                              | Where                                           |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |

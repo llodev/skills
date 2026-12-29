@@ -122,6 +122,9 @@
         "projectAlias": { "type": "string" },
         "sectionAlias": { "type": "string" },
         "closeSectionAlias": { "type": "string" },
+        "openSectionAlias": { "type": "string" },
+        "wipSectionAlias": { "type": "string" },
+        "doneSectionAlias": { "type": "string" },
         "assigneeAlias": { "type": "string" },
         "escalateToAlias": { "type": "string" }
       }

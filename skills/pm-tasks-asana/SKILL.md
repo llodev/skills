@@ -57,14 +57,14 @@ Asana tasks have:
 - **Subtasks** — one level deep. Custom fields and assignee do NOT auto-propagate from parent. `subtaskDefaults.inheritParentFields` lists the fields **auto-copied** from the parent (a floor, not a whitelist); every subtask still gets its own domain fields (e.g. Competência, Módulo) and due date filled from what that subtask actually touches — never left blank, never inherited unless its ID is listed.
 - **Sections** — group tasks within a project.
 - **Custom fields** — per-project; API always uses option GIDs, never display names.
-- **Multi-assignee** — Asana allows multiple followers; primary assignee is a single field. Use `task.assignee.add` to add followers.
+- **Multi-assignee** — Asana allows multiple followers; primary assignee is a single field. `task.assignee.add` sets the primary assignee and replaces the current one; add followers with `add_followers` on `update_tasks`.
 
 ## Phase 4 — Asana formatting
 
 Apply the generic card from core's [`../pm-tasks-core/references/generic-card.md`](../pm-tasks-core/references/generic-card.md). Then map to Asana:
 
 - Title → task `name`.
-- Sections of the generic card → bold `**Section**` labels inside `description` (not `##`).
+- Sections of the generic card → bold section labels in the task description (not `##`): `**Section**` in paste-ready output, `<strong>Section</strong>` in `html_notes` for MCP publish. `notes` is plain text and shows the asterisks.
 - "Implementation Checklist" + "Verification Checklist" → subtasks (flatten any nested bullets; Asana supports one level only).
 - Labels → custom field options (resolved via `.asana.json` `customFields[]`).
 - Number custom fields with a `unit` (`.asana.json` `customFields[].unit`) → convert the source value to the field's native unit before writing. E.g. an effort of "12 h" into a `minutes` field is `720`, not `12`.
@@ -77,9 +77,11 @@ Apply the generic card from core's [`../pm-tasks-core/references/generic-card.md
 **Prerequisites:** Asana MCP server (`claude.ai Asana`) connected in your agent. The MCP handles OAuth; the adapter never sees tokens. Configuration steps differ per agent — register the same Asana MCP endpoint your agent supports:
 
 - **Claude Code**: connect the hosted `claude.ai Asana` connector, or register Asana's own server. The second option needs an app of type "MCP app" in the Asana developer console, with the redirect URL `http://localhost:8080/callback`: `claude mcp add --transport http --client-id <app client id> --client-secret --callback-port 8080 asana https://mcp.asana.com/v2/mcp`.
-- **Cursor / Windsurf / Cline / Roo Code**: add an HTTP entry for `https://mcp.asana.com/v2/mcp` to that agent's MCP settings JSON, with the same app credentials.
+- **Cursor / Windsurf / Cline / Roo Code**: add an HTTP entry for `https://mcp.asana.com/v2/mcp` to that agent's MCP settings JSON, and your app's credentials.
 - **Codex**: TOML entry under `[mcp_servers.asana]` in `~/.codex/config.toml`.
-- **Other MCP-capable agents**: consult that agent's MCP docs; the endpoint and OAuth flow are constant.
+- **Other MCP-capable agents**: consult that agent's MCP docs; the endpoint is the same.
+
+Each client has its own OAuth redirect URL, and it must be registered in the Asana app exactly. Asana lists them per client in [Connecting MCP clients to Asana's V2 server](https://developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server).
 
 Tool names below use the connector's prefix (`mcp__claude_ai_Asana__`). A server registered under another name has its own prefix (`mcp__asana__` for the command above); the tools and arguments are the same.
 
@@ -87,13 +89,13 @@ Strict order: 5.1 read `.asana.json` (full file) → 5.2.5 resolve assignee + cu
 
 MCP publish sequence:
 
-1. **Parent task** — `create_tasks` with `name`, `notes` (description), `project_id`, `section_id`, `assignee` (resolved GID), `due_on`, `custom_fields` (JSON string of `{fieldGid: optionGid}`). **Omit every `rollsUpFromSubtasks` field** from this map when the card has subtasks — Asana fills them from the subtasks in step 2.
+1. **Parent task** — `create_tasks` with `name`, `html_notes` (the description, as one `<body>…</body>`), `project_id`, `section_id`, `assignee` (resolved GID), `due_on`, `custom_fields` (JSON string of `{fieldGid: optionGid}`). **Omit every `rollsUpFromSubtasks` field** from this map when the card has subtasks — Asana fills them from the subtasks in step 2.
 2. **Subtasks** — `create_tasks` per subtask with `parent: parentGid`, `name`, `assignee` (inherited or per-subtask), `custom_fields` = the parent values for the fields in `subtaskDefaults.inheritParentFields` (auto-copy floor) **plus** each subtask's own domain fields (Competência, Módulo) and due date resolved from what it actually touches. Never leave a domain/date field blank because it is absent from `inheritParentFields`. Subtasks are leaves, so this is where every `rollsUpFromSubtasks` field carries its per-subtask value.
 3. **Confirm** — check `failed[]` in every response, then list parent + subtasks with permalinks. The batch tools do not raise an error for a rejected task, and the MCP has no tool for tags.
 
 ### Attribution (opt-in)
 
-Before calling the MCP create tool, read `config.attribution`. If `enabled === true`, prefix the comment with the `commentPrefix` returned by `getAttribution()` and append the `descriptionFooter` to the end of `description`. In autonomous mode (`[autonomous]` sentinel), the `commentPrefix` automatically becomes the `autonomousCommentPrefix`. See [references/attribution.md in pm-tasks-core](../pm-tasks-core/references/attribution.md) (added in v1.2.0).
+Before calling the MCP create tool, read `config.attribution`. If `enabled === true`, prefix the comment with the `commentPrefix` returned by `getAttribution()` and append the `descriptionFooter` to the end of the description. In autonomous mode (`[autonomous]` sentinel), the `commentPrefix` automatically becomes the `autonomousCommentPrefix`. See [references/attribution.md in pm-tasks-core](../pm-tasks-core/references/attribution.md) (added in v1.2.0).
 
 ## Phase 5b — Autonomous
 
@@ -131,7 +133,7 @@ For verbs other than `task.create`, jump directly to the operation. Verb → MCP
 | `checklist.check`   | `update_tasks`        | for subtasks: `completed: true`; emulates checklist via subtask model                                                                                                                                                                          |
 | `task.close`        | `update_tasks`        | `completed: true` on parent                                                                                                                                                                                                                    |
 | `task.due-date.set` | `update_tasks`        | `due_on: "YYYY-MM-DD"`                                                                                                                                                                                                                         |
-| `task.assignee.add` | `update_tasks`        | primary assignee replaces (`assignee`); additional are followers (`add_followers`)                                                                                                                                                             |
+| `task.assignee.add` | `update_tasks`        | sets the primary assignee (`assignee`), replacing the current one; followers go in `add_followers`                                                                                                                                             |
 | `task.comment.add`  | `add_comment` (story) | adds a comment story to the task; apply attribution prefix if enabled                                                                                                                                                                          |
 
 `<task-ref>` resolution: accept Asana permalinks (`https://app.asana.com/0/<project>/<task>`), bare GIDs, or aliases from `.asana.json` `taskAliases[]`.

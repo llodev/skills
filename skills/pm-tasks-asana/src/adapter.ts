@@ -5,7 +5,10 @@ import { createAsanaTransport, type AsanaConfig, type McpCaller } from "./transp
 export interface CreateAdapterOptions {
   /** Absolute or cwd-relative path to .asana.json config file. */
   configPath: string;
-  /** Caller-supplied MCP dispatcher (proxies to `mcp__claude_ai_Asana__*` tools at runtime). */
+  /**
+   * Caller-supplied MCP dispatcher. Tool names arrive as `mcp__claude_ai_Asana__*`;
+   * a server registered under another name needs the prefix replaced here.
+   */
   mcp: McpCaller;
   /** Optional session id for audit-log correlation. Defaults to generateSession() when omitted. */
   session?: string;
