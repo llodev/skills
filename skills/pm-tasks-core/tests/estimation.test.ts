@@ -140,6 +140,14 @@ describe("t_shirt", () => {
     expect(r.error).toMatch(/Unknown t-shirt size/);
   });
 
+  it.each(["constructor", "toString", "__proto__"])(
+    "inherited object key %s is not a size",
+    (size) => {
+      const r = normalizeEstimate(size, cfg({ S: 1 }));
+      expect(r).toEqual({ ok: false, error: `Unknown t-shirt size: "${size}"` });
+    },
+  );
+
   it("wrong input type → ok:false", () => {
     const r = normalizeEstimate(5 as unknown as string, cfg({ S: 1 }));
     expect(r.ok).toBe(false);

@@ -117,7 +117,7 @@ export function normalizeEstimate(input: EstimateInput, config: EstimationConfig
           error: `Strategy "t_shirt" requires a string input, got ${typeof input}`,
         };
       }
-      if (!sizeMap || !(input in sizeMap)) {
+      if (!sizeMap || !Object.hasOwn(sizeMap, input)) {
         return { ok: false, error: `Unknown t-shirt size: "${input}"` };
       }
       return {
