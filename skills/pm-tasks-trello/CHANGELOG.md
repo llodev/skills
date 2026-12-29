@@ -1,5 +1,17 @@
 # @llodev/pm-tasks-trello
 
+## 1.12.1
+
+### Patch Changes
+
+- [#158](https://github.com/llodev/skills/pull/158) [`35ddd6b`](https://github.com/llodev/skills/commit/35ddd6b7866985b18f91f84f0d78af336abff457) Thanks [@lloliveiradev](https://github.com/lloliveiradev)! - `init` writes every verb to `autonomous.allow`
+
+  It used to write four, without `task.move`, `task.due-date.set`, `task.assignee.add` and the batch create. From `@llodev/pm-tasks-core` 1.18.0 the runtime refuses a verb outside the list when `LLODEV_PM_TASKS_AUTONOMOUS=1`, so with the old list a multi-task loop would comment on a card and close it without moving it.
+
+  The block is still written with `enabled: false`: remove the verbs you do not want before you turn it on.
+
+  **If you already have a `.trello.json`,** nothing changes in it. Add the missing verbs by hand or run `npx @llodev/pm-tasks-trello init` again.
+
 ## 1.12.0
 
 ### Minor Changes
