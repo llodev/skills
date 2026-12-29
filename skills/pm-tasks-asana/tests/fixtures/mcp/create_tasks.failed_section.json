@@ -1,0 +1,16 @@
+{
+  "data": [],
+  "failed": [
+    {
+      "task": "Sample parent",
+      "errors": [
+        {
+          "error": "bad_request",
+          "message": "memberships: [0]: section: Unknown object: 1",
+          "suggestion": "Verify required fields are provided and values are valid."
+        }
+      ]
+    }
+  ],
+  "summary": "Created 0 of 1 tasks."
+}

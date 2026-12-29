@@ -69,13 +69,13 @@ El prompt de `init` imprime la ruta absoluta donde va a escribir, así siempre v
 
 ## Uso
 
-| Prompt example                                                   | Qué hace el agente                                                          |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `"publish this plan as Asana tasks"`                             | Phase 5 publish — parent + subtasks + custom fields en un único batch       |
-| `"check subtask 3 on task X in Asana"`                           | Phase 6 CRUD — `checklist.check` sobre la subtask                           |
-| `"close task Y"`                                                 | Phase 6 CRUD — `task.close` (mueve a la section de close + marca completed) |
-| `"comment on task X: shipped"`                                   | Phase 6 CRUD — `task.comment.add`                                           |
-| `"[autonomous] create task in asana from plan @docs/plans/X.md"` | Phase 5b autonomous (requiere `autonomous.enabled: true`)                   |
+| Prompt example                                                   | Qué hace el agente                                                    |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `"publish this plan as Asana tasks"`                             | Phase 5 publish — parent + subtasks + custom fields en un único batch |
+| `"check subtask 3 on task X in Asana"`                           | Phase 6 CRUD — `checklist.check` sobre la subtask                     |
+| `"close task Y"`                                                 | Phase 6 CRUD — `task.close` (marca completed; la section no cambia)   |
+| `"comment on task X: shipped"`                                   | Phase 6 CRUD — `task.comment.add`                                     |
+| `"[autonomous] create task in asana from plan @docs/plans/X.md"` | Phase 5b autonomous (requiere `autonomous.enabled: true`)             |
 
 ## Notas específicas de Asana
 
@@ -85,7 +85,7 @@ El prompt de `init` imprime la ruta absoluta donde va a escribir, así siempre v
 > [!WARNING]
 > **Los custom fields NO se heredan por defecto** — lista los IDs de field en `subtaskDefaults.inheritParentFields` para que el adapter los copie del parent a las subtasks en el momento del create.
 
-- **Assignee es un campo único** — usa `task.assignee.add` para añadir followers; el assignee principal se reemplaza en caso de conflicto.
+- **Assignee es un campo único** — `task.assignee.add` define el assignee y reemplaza al actual. Los followers van aparte (`add_followers`).
 - **El `get_task` del MCP no devuelve activity stories** — el activity feed de la UI de Asana es la fuente de verdad para auditorías de atribución. Mira [`anti-patterns/asana.md`](../../anti-patterns/asana.md).
 
 ## Documentación

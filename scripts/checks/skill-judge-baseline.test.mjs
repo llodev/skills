@@ -12,7 +12,7 @@ test("baseline file is valid JSON keyed by relative SKILL.md path", async () => 
   );
   const data = JSON.parse(raw);
   for (const [key, entry] of Object.entries(data)) {
-    assert.match(key, /^pm-tasks\/[a-z0-9-]+\/SKILL\.md$/);
+    assert.match(key, /^skills\/[a-z0-9-]+\/SKILL\.md$/);
     assert.equal(typeof entry.score, "number");
     assert.ok(entry.score >= 0 && entry.score <= 100);
     assert.match(entry.version, /^\d+\.\d+\.\d+$/);

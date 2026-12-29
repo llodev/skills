@@ -1,9 +1,30 @@
 {
-  "skills/pm-tasks-asana/SKILL.md": {
+  "skills/arc-decisions/SKILL.md": {
     "dimensionScores": {},
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 83
+    "totalRaw": 80
+  },
+  "skills/bi-dashboard/SKILL.md": {
+    "dimensionScores": {},
+    "rubricChecksum": "manual",
+    "rubricVersion": "v1",
+    "totalRaw": 84
+  },
+  "skills/pm-tasks-asana/SKILL.md": {
+    "dimensionScores": {
+      "D1": 17,
+      "D2": 13,
+      "D3": 13,
+      "D4": 14,
+      "D5": 13,
+      "D6": 14,
+      "D7": 9,
+      "D8": 13
+    },
+    "rubricChecksum": "manual",
+    "rubricVersion": "v1",
+    "totalRaw": 88
   },
   "skills/pm-tasks-bitrix24/SKILL.md": {
     "dimensionScores": {},
@@ -21,16 +42,25 @@
     "dimensionScores": {},
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 85
+    "totalRaw": 86
   },
   "skills/pm-tasks-jira/SKILL.md": {
     "dimensionScores": {},
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 29
+    "totalRaw": 87
   },
   "skills/pm-tasks-linear/SKILL.md": {
-    "dimensionScores": {},
+    "dimensionScores": {
+      "D1": 16,
+      "D2": 13,
+      "D3": 13,
+      "D4": 14,
+      "D5": 13,
+      "D6": 14,
+      "D7": 9,
+      "D8": 13
+    },
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
     "totalRaw": 88
@@ -57,7 +87,19 @@
     "dimensionScores": {},
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 80
+    "totalRaw": 84
+  },
+  "skills/study-abstract/SKILL.md": {
+    "dimensionScores": {},
+    "rubricChecksum": "manual",
+    "rubricVersion": "v1",
+    "totalRaw": 89
+  },
+  "skills/tests-http/SKILL.md": {
+    "dimensionScores": {},
+    "rubricChecksum": "manual",
+    "rubricVersion": "v1",
+    "totalRaw": 82
   },
   "skills/ts-ddd-controller/SKILL.md": {
     "dimensionScores": {},
@@ -87,7 +129,7 @@
     "dimensionScores": {},
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 88
+    "totalRaw": 89
   },
   "skills/ts-ddd-use-case/SKILL.md": {
     "dimensionScores": {},
@@ -106,24 +148,6 @@
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
     "totalRaw": 76
-  },
-  "skills/tests-http/SKILL.md": {
-    "dimensionScores": {},
-    "rubricChecksum": "manual",
-    "rubricVersion": "v1",
-    "totalRaw": 82
-  },
-  "skills/study-abstract/SKILL.md": {
-    "dimensionScores": {},
-    "rubricChecksum": "manual",
-    "rubricVersion": "v1",
-    "totalRaw": 89
-  },
-  "skills/bi-dashboard/SKILL.md": {
-    "dimensionScores": {},
-    "rubricChecksum": "manual",
-    "rubricVersion": "v1",
-    "totalRaw": 84
   },
   "skills/ui-art-direction/SKILL.md": {
     "dimensionScores": {},

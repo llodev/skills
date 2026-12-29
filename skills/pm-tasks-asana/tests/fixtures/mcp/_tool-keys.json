@@ -1,0 +1,6 @@
+{
+  "create_tasks": ["default_assignee", "default_project", "tasks"],
+  "update_tasks": ["tasks"],
+  "add_comment": ["html_text", "is_pinned", "opt_fields", "task_id", "text"],
+  "get_task": ["comment_limit", "include_comments", "include_subtasks", "opt_fields", "task_id"]
+}

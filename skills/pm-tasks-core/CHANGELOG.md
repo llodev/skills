@@ -1,5 +1,15 @@
 # @llodev/pm-tasks-core
 
+## 1.17.1
+
+### Patch Changes
+
+- [#151](https://github.com/llodev/skills/pull/151) [`8b886a2`](https://github.com/llodev/skills/commit/8b886a28845bc62efd24fa4364779b67d4106811) Thanks [@lloliveiradev](https://github.com/lloliveiradev)! - Reject t-shirt sizes that are not in `sizeMap`
+
+  `normalizeEstimate` looked a size up with `in`, so a name every object inherits, such as `"constructor"`, passed as a known size and returned a function as its points. It now checks the map's own keys and answers `Unknown t-shirt size`.
+
+  `references/crud-vocabulary.md` named a `memberships` argument for `task.move` on Asana that the Asana MCP drops without a warning. It now names `add_projects`.
+
 ## 1.17.0
 
 ### Minor Changes
