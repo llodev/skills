@@ -24,10 +24,10 @@
     "notes": "v1.15.0 (U1 language-respect): added § Narration language (agent-authored narration follows config `locale`; task content still follows the plan — a non-obvious two-concept split) + Autonomous-mode cross-link + C-LANG-1 doctor reference. Δ+1 vs 85 (completeness/usability gain, within mature-skill band). Ratcheted so the CI skill-judge baseline gate passes without SKIP_SKILL_JUDGE_GATE."
   },
   "skills/pm-tasks-jira/SKILL.md": {
-    "score": 87,
+    "score": 88,
     "version": "1.4.0",
-    "capturedAt": "2026-11-11",
-    "notes": "v1.4.0 (Node 24 floor + self-contained published content): wording-only SKILL.md change — internal roadmap codes (F2/F3/F7) dropped from the description, the sprint note and both verb tables, and the 'roadmapped for v1.12.0' promise replaced by a plain statement that sprint/capacity planning is not available through this adapter. No guidance added or removed (D1 17, D2 13, D3 12, D4 15, D5 12, D6 13, D7 9, D8 13 = 104/120). Δ 0 vs 87; re-affirmed so the CI skill-judge gate passes without SKIP_SKILL_JUDGE_GATE."
+    "capturedAt": "2026-12-29",
+    "notes": "v1.4.1 (references shipped, current Atlassian server): schema check before the first call, what to read per mode, a table of failures, v1/v2 tool names. Scored by an independent evaluator at 9cdf131: D1 17, D2 13, D3 12, D4 15, D5 13, D6 13, D7 9, D8 13 = 105/120 (87.5%, rounded to 88). Four small text defects it reported were fixed afterwards and not scored again. Delta +1 vs 87, inside the noise band; recorded so that the baseline and the golden match the text."
   },
   "skills/pm-tasks-linear/SKILL.md": {
     "score": 88,

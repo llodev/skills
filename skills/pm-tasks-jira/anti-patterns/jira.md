@@ -6,10 +6,10 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Jira. Authoritative formatting + 
 
 ## Paste health and fallbacks
 
-| Healthy paste                                                                                    | If it degrades → fallback                                                                                    |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Use markdown headings in descriptions; Atlassian MCP renders them via ADF when `markdown: true`. | If heading rendering is inconsistent in a client, switch to bold section labels; avoid raw ADF construction. |
-| One level of Subtasks only; Jira does not support nested sub-subtasks.                           | Flatten deep task trees into sibling issues or separate epics/stories before publishing.                     |
+| Healthy paste                                                                  | If it degrades → fallback                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Use markdown headings in descriptions; the Atlassian MCP converts them to ADF. | If heading rendering is inconsistent in a client, switch to bold section labels; avoid raw ADF construction. |
+| One level of Subtasks only; Jira does not support nested sub-subtasks.         | Flatten deep task trees into sibling issues or separate epics/stories before publishing.                     |
 
 **Switching tools mid-thread:** re-load the new tool's adapter; do not carry Jira rules into Asana / Trello / Linear (see **Cross-tool** below).
 
@@ -25,15 +25,17 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Jira. Authoritative formatting + 
 
 **NEVER set `duedate` or `priority` on a Subtask.** These fields are not applicable on Subtask issue types. Attempting to set them results in a Jira API error. The transport returns `NOT_APPLICABLE` for `task.due-date.set` on Subtasks — do not retry with a workaround.
 
-**NEVER call `addCommentToJiraIssue` without `markdown: true`.** The Atlassian MCP renders the comment body as ADF (Atlassian Document Format) when `markdown` is `false` or absent. Markdown input from the SKILL layer becomes garbled ADF. `markdown: true` is load-bearing and must always be passed.
+**NEVER send a comment as raw ADF.** Send markdown. When the comment tool has a format flag, set it to markdown; without it the text can show up garbled.
 
 **NEVER document or append a description footer for estimates.** Jira descriptions are ADF; programmatic modification of ADF is fragile and not attempted. The `task.estimate.set` verb preserves the human-readable estimate as an `est:<slug>` label on the issue — not in the description. See [`references/estimation.md`](../references/estimation.md) for the label strategy.
 
 **NEVER** overwrite `duedate` when closing a Jira issue. **Why:** Jira auto-stamps `resolutiondate` on transition to the `done` category — that is the actual completion. `duedate` must stay = the original plan so the board shows planned-vs-actual. Overwriting it destroys the plan and duplicates what `resolutiondate` already records. (Contrast Trello, which HAS no auto timestamp and therefore does overwrite — do not carry that rule across adapters.) See [`../references/operations.md`](../references/operations.md) § Temporal handling.
 
-**NEVER use the SSE transport endpoint for Atlassian MCP.** The SSE endpoint (`/events`) was retired 2026-06-30. Configure the Streamable-HTTP endpoint: `https://mcp.atlassian.com/v1/mcp`. The `mcp__atlassian__*` tool names and arguments are unchanged.
+**NEVER configure the SSE endpoint (`/v1/sse`).** Atlassian ended its support after 2026-06-30. Use `https://mcp.atlassian.com/v2/mcp`.
 
-**NEVER call `task.sprint.set`.** It is not in the adapter's manifest. The Atlassian MCP exposes no agile/sprint API. The core factory returns `UNSUPPORTED_VERB`. Sprint management is out of scope for v1.x; roadmapped for v1.12.0.
+**NEVER copy v1 arguments into a v2 tool.** `createJiraIssue` exists in both, but v2 takes `issueType` where v1 takes `issueTypeName`. Read the input schema the server offers; see [`../references/mcp-setup.md`](../references/mcp-setup.md).
+
+**NEVER call `task.sprint.set`.** It is not in the adapter's manifest, so the runtime returns `UNSUPPORTED_VERB`.
 
 **NEVER send `req.parentId` as anything other than a valid Jira issue key** for `task.parent.set`. The transport validates the format (`/^[A-Z][A-Z0-9]+-\d+$/`) and returns `INVALID_REQUEST` with a hint if it fails. Passing a GID, UUID, or display name will be rejected before any MCP call.
 

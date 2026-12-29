@@ -45,10 +45,19 @@
     "totalRaw": 86
   },
   "skills/pm-tasks-jira/SKILL.md": {
-    "dimensionScores": {},
+    "dimensionScores": {
+      "D1": 17,
+      "D2": 13,
+      "D3": 12,
+      "D4": 15,
+      "D5": 13,
+      "D6": 13,
+      "D7": 9,
+      "D8": 13
+    },
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 87
+    "totalRaw": 88
   },
   "skills/pm-tasks-linear/SKILL.md": {
     "dimensionScores": {

@@ -36,22 +36,22 @@ npx skills add llodev/skills/skills/pm-tasks-jira
 
 ## Setup the MCP
 
-Jira uses the **Atlassian Remote MCP** over the Streamable-HTTP endpoint `https://mcp.atlassian.com/v1/mcp`. The MCP handles OAuth — the adapter never sees tokens.
+Jira uses the **Atlassian MCP server** at `https://mcp.atlassian.com/v2/mcp`. It handles OAuth — the adapter never sees tokens.
 
 For any MCP-capable agent (Claude Code, Cursor, Codex, Windsurf, Cline, Roo Code):
 
-- **Claude Code**: `claude mcp add atlassian -s project -- npx -y @anthropic-ai/mcp-server-atlassian` (or follow Atlassian's Remote MCP setup guide for your site), then approve the OAuth flow in your browser.
-- **Cursor / Windsurf / Cline / Roo Code**: add an MCP entry in that agent's settings pointing at `https://mcp.atlassian.com/v1/mcp`.
-- **Codex**: add an `[mcp_servers.atlassian]` entry in `~/.codex/config.toml`.
+- **Claude Code**: `claude mcp add --transport http atlassian https://mcp.atlassian.com/v2/mcp`, then run `/mcp` in a session to sign in.
+- **Cursor / Windsurf / Cline / Roo Code**: add an HTTP entry for that URL in the agent's MCP settings.
+- **Codex**: `codex mcp add atlassian --url https://mcp.atlassian.com/v2/mcp`.
 
 In Claude Code, verify with `claude mcp list` — `atlassian` should appear as authenticated.
 
 > [!NOTE]
-> The legacy SSE endpoint (`/events`) was retired 2026-06-30 — use the Streamable-HTTP endpoint above.
+> The typed adapter (`@llodev/pm-tasks-jira/adapter`) still calls the v1 tool names, and its arguments were never confirmed against a live server. On v2, creating, moving, closing and commenting on an issue fail, and other writes may fail too; use the skill from your agent instead. Names and details in [`references/mcp-setup.md`](references/mcp-setup.md).
 
 ## Setup the config
 
-The `init` script enumerates your Atlassian site, project, issue types, and Story Points field, then writes a `.jira.json`. Run it from within an agent session that already has the Atlassian MCP connected, or standalone with an API token. For the standalone path, create a token at https://id.atlassian.com/manage-profile/security/api-tokens, then:
+The `init` script enumerates your Atlassian site, project, issue types, and Story Points field, then writes a `.jira.json`. It uses the Jira REST API, not the MCP. Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens, then:
 
 ```bash
 export ATLASSIAN_API_TOKEN=...
@@ -99,7 +99,7 @@ npx @llodev/pm-tasks-jira init --doctor
 > **Checklist items become Sub-tasks** — one level deep, each created under its parent issue. A parent issue key is required.
 
 > [!WARNING]
-> **`task.sprint.set` is NOT supported** — the Atlassian MCP exposes no agile/sprint API, so the core factory returns `UNSUPPORTED_VERB`. Sprint and capacity planning are not available through this adapter.
+> **`task.sprint.set` is NOT supported** — the core factory returns `UNSUPPORTED_VERB`. Sprint and capacity planning are not available through this adapter.
 
 - **Estimation records effort, never a calendar deadline.** Story Points need a board field — `init` auto-detects it (`customfield_10016` by default); if it's absent, `task.estimate.set` returns `INVALID_REQUEST` with a hint to enable it. The human-readable original is preserved as an idempotent `est:` label.
 - **Due dates on a sub-task** return `NOT_APPLICABLE` — team-managed Jira sub-tasks don't carry their own due date.

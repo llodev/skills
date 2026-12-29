@@ -6,15 +6,25 @@
   "required": ["version", "site", "project", "issueTypes"],
   "additionalProperties": false,
   "properties": {
-    "version": { "type": "string", "enum": ["1"] },
-    "locale": { "type": "string" },
+    "version": {
+      "type": "string",
+      "enum": ["1"]
+    },
+    "locale": {
+      "type": "string"
+    },
     "site": {
       "type": "object",
       "required": ["cloudId", "url"],
       "additionalProperties": false,
       "properties": {
-        "cloudId": { "type": "string" },
-        "url": { "type": "string", "format": "uri" }
+        "cloudId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
       }
     },
     "project": {
@@ -22,9 +32,16 @@
       "required": ["key", "id"],
       "additionalProperties": false,
       "properties": {
-        "key": { "type": "string" },
-        "id": { "type": "string" },
-        "style": { "type": "string", "enum": ["team-managed", "company-managed"] }
+        "key": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string",
+          "enum": ["team-managed", "company-managed"]
+        }
       }
     },
     "issueTypes": {
@@ -32,11 +49,21 @@
       "required": ["epic", "story", "task", "subtask", "bug"],
       "additionalProperties": false,
       "properties": {
-        "epic": { "$ref": "#/$defs/issueType" },
-        "story": { "$ref": "#/$defs/issueType" },
-        "task": { "$ref": "#/$defs/issueType" },
-        "subtask": { "$ref": "#/$defs/issueType" },
-        "bug": { "$ref": "#/$defs/issueType" }
+        "epic": {
+          "$ref": "#/$defs/issueType"
+        },
+        "story": {
+          "$ref": "#/$defs/issueType"
+        },
+        "task": {
+          "$ref": "#/$defs/issueType"
+        },
+        "subtask": {
+          "$ref": "#/$defs/issueType"
+        },
+        "bug": {
+          "$ref": "#/$defs/issueType"
+        }
       }
     },
     "statuses": {
@@ -46,9 +73,16 @@
         "required": ["id", "name", "category"],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "category": { "type": "string", "enum": ["new", "indeterminate", "done"] }
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": ["new", "indeterminate", "done"]
+          }
         }
       }
     },
@@ -56,11 +90,36 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "epic": { "type": "array", "items": { "type": "string" } },
-        "story": { "type": "array", "items": { "type": "string" } },
-        "task": { "type": "array", "items": { "type": "string" } },
-        "subtask": { "type": "array", "items": { "type": "string" } },
-        "bug": { "type": "array", "items": { "type": "string" } }
+        "epic": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "story": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "task": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subtask": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bug": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "members": {
@@ -70,9 +129,15 @@
         "required": ["accountId", "displayName", "alias"],
         "additionalProperties": false,
         "properties": {
-          "accountId": { "type": "string" },
-          "displayName": { "type": "string" },
-          "alias": { "type": "string" }
+          "accountId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          }
         }
       }
     },
@@ -94,10 +159,25 @@
             "three_point"
           ]
         },
-        "scale": { "type": "array", "items": { "type": "number" } },
-        "jiraTarget": { "type": "string", "enum": ["story_points", "time", "none"] },
-        "fieldId": { "type": "string" },
-        "sizeMap": { "type": "object", "additionalProperties": { "type": "number" } }
+        "scale": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "jiraTarget": {
+          "type": "string",
+          "enum": ["story_points", "time", "none"]
+        },
+        "fieldId": {
+          "type": "string"
+        },
+        "sizeMap": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
       }
     },
     "autonomous": {
@@ -105,7 +185,9 @@
       "required": ["enabled", "allow"],
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
+        "enabled": {
+          "type": "boolean"
+        },
         "allow": {
           "type": "array",
           "items": {
@@ -127,19 +209,33 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "projects": { "type": "array", "items": { "type": "string" } }
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         },
         "rateLimit": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "writesPerMinute": { "type": "number" },
-            "commentsPerMinute": { "type": "number" }
+            "writesPerMinute": {
+              "type": "number"
+            },
+            "commentsPerMinute": {
+              "type": "number"
+            }
           }
         },
-        "auditLog": { "type": "string" }
+        "auditLog": {
+          "type": "string"
+        }
       }
+    },
+    "attribution": {
+      "$ref": "https://llodev.com/pm-tasks/attribution.schema.json"
     }
   },
   "$defs": {
@@ -148,8 +244,12 @@
       "required": ["id", "name"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
       }
     }
   }

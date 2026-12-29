@@ -86,7 +86,7 @@ Conformance has two independent halves, and the coverage today is uneven on both
 
 Request guards matter because a wrong key is either fatal (`additionalProperties: false`) or dropped without a warning (Asana, inside `tasks[]`). Response fixtures matter because that is exactly what bit Trello. Only clickup, asana and linear have both. The first live run of asana (v1.12.1) found all seven verbs broken: wrong argument names, a wrong response shape, and rejections in `failed[]` reported as success.
 
-1. **Capture** verbatim response shapes from the live jira MCP for every write verb the adapter maps.
+1. **Capture** verbatim response shapes from the live jira MCP for every write verb the adapter maps. Capture from the v2 server, which Atlassian now recommends: it renames tools the transport calls (`getTransitionsForJiraIssue`, `addCommentToJiraIssue`) and changes the arguments of `createJiraIssue`. The other arguments (`issueKey`, `body`, `query` without `cloudId`) also differ from Atlassian's own v1 examples.
 2. **Replace** hand-authored stubs with the captured fixtures, and add the allowed-key request guard to trello so every adapter covers both halves.
 3. **Unwrap** any envelope the live server actually returns, accepting a bare resource too, so a caller that unwraps on its own keeps working (the Trello v1.10.1 shape).
 4. **Enforce `autonomous.scope` and `rateLimit` in the runtime** (C2). `enabled` and `allow` are enforced since core v1.18.0.
