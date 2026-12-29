@@ -6,7 +6,7 @@ description: Tool-agnostic card blocks (title, description, checklists, timeline
 
 > This file is referenced by every `pm-tasks-<tool>` adapter. Changes here may affect all adapters — coordinate via Changesets.
 
-Produce the following blocks **in order**. Adapt section names in Phase 4 per tool (see the adapter's `references/format.md`).
+Produce the following blocks **in order**. Adapt section names in Phase 4 per tool (see Phase 4 in the adapter's `SKILL.md`).
 
 For **paste/rendering** when a named tool is chosen, apply the adapter's paste-health rules during Phase 4 — not while drafting generic blocks.
 
@@ -50,7 +50,7 @@ Max 80 characters. Examples:
 ```
 
 - Use `**Section**` labels (not `##`) when formatting for tools that flatten Markdown headings on paste.
-- **Publish flows (Phase 5+):** the adapter decides whether to omit **Out of scope** / **Next step** from `desc` / `html_notes` — see the adapter's `references/format.md`.
+- **Publish flows (Phase 5+):** the adapter decides whether to omit **Out of scope** / **Next step** from `desc` / `html_notes` — see Phase 4 in the adapter's `SKILL.md`.
 - **Generic paste:** include Out of scope and Next step unless the user asks to drop them.
 
 ---
@@ -139,8 +139,8 @@ calendar_days = ceil(realistic_hours / 6)
   padding applies it twice and is the single biggest source of inflated
   deadlines.
 
-Adapters set their native due-date field from this formula; see the adapter's
-`references/format.md`.
+Adapters set their native due-date field from this formula; see Phase 4 in the
+adapter's `SKILL.md`.
 
 **Format:**
 
@@ -157,10 +157,10 @@ Adapters set their native due-date field from this formula; see the adapter's
 > Solo (no AI): multiply by 3–5×.
 ```
 
-Generic output may keep the timeline **as Markdown table**. Adapters may flatten or relocate the table during Phase 4 per their paste-health rules in the adapter's `references/format.md`.
+Generic output may keep the timeline **as Markdown table**. Adapters may flatten or relocate the table during Phase 4 per their paste-health rules in Phase 4 of the adapter's `SKILL.md`.
 
 ---
 
 ## Labels / Tags
 
-Suggest **3–6** from plan context: phase, domain/layer (`api`, `web`, …), status, size tier from timeline tiers. Apply the adapter's label palette and caps (defined in the adapter's `references/format.md`).
+Suggest **3–6** from plan context: phase, domain/layer (`api`, `web`, …), status, size tier from timeline tiers. Apply the adapter's label palette and caps (defined in Phase 4 of the adapter's `SKILL.md`).

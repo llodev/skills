@@ -40,6 +40,16 @@ Verb not in `allow` → `{ code: "ALLOWLIST_VIOLATION" }`.
 Target outside `scope` → `{ code: "OUT_OF_SCOPE" }`.
 Rate exceeded → `{ code: "RATE_LIMITED" }`.
 
+### Who checks what
+
+| Check                   | Agent, before the call | Adapter runtime (`createAdapter`)                                                                    |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `enabled` and `allow`   | yes                    | yes, when `LLODEV_PM_TASKS_AUTONOMOUS=1`. A refusal does not reach the MCP and goes to the audit log |
+| forbidden verbs         | yes                    | no such method exists                                                                                |
+| `scope` and `rateLimit` | yes                    | **no**: the agent is the only check                                                                  |
+
+The runtime does not see the prompt, so `[autonomous]` and `--auto` do not reach it: code that runs unattended must set the variable. Without it the runtime assumes that a person approved the write, and `allow` does not apply.
+
 ## Hard-coded forbidden verbs (v1)
 
 Regardless of allowlist:

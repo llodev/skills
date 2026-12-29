@@ -50,7 +50,7 @@
     {
       "name": "@llodev/pm-tasks-core (tarball)",
       "path": "skills/pm-tasks-core/dist/**/*.js",
-      "limit": "22 kB"
+      "limit": "23 kB"
     },
     {
       "name": "@llodev/pm-tasks-asana (tarball)",

@@ -24,6 +24,8 @@ export type TransportErrorCode =
   | "MCP_ERROR" // generic MCP failure; details should carry message
   | "INVALID_REQUEST" // shape-level validation failure
   | "UNSUPPORTED_VERB" // transport does not implement this verb (factory guard short-circuit)
+  | "INVALID_CONFIG" // autonomous mode without autonomous.enabled: true in the config
+  | "ALLOWLIST_VIOLATION" // autonomous mode, and the verb is not in autonomous.allow
   | "NOT_APPLICABLE"; // operation not applicable in this context (reserved for Phase 3)
 
 export type TransportResult<T> =
