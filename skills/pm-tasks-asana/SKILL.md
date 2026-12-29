@@ -160,7 +160,7 @@ Skip step 3 (the preview). Before the first write, check the config; on a failed
 | the verb is in `autonomous.allow`                                                  | `ALLOWLIST_VIOLATION` |
 | the target GIDs are in `autonomous.scope.projects` and `autonomous.scope.sections` | `OUT_OF_SCOPE`        |
 
-`init` writes `enabled: false` and an `allow` without `task.move`, `task.assignee.add` and `task.due-date.set`, so the moves and the escalation below stay blocked until the user adds them. Say so; never edit `autonomous` yourself. `task.create` covers the fields set at creation; later custom-field edits are out of scope.
+`init` writes every verb to `allow` but leaves `enabled: false`; only the user turns it on. Configs from older versions can lack `task.move`, `task.assignee.add` and `task.due-date.set`, which blocks the moves and the escalation below: name the missing verbs, and never edit `autonomous` yourself. `task.create` covers the fields set at creation; later custom-field edits are out of scope.
 
 In a multi-task loop, mirror each transition **when it happens**, never in a batch at the end:
 

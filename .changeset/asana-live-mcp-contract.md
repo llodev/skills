@@ -16,3 +16,5 @@ The first live run of the adapter against Asana's hosted MCP server showed that 
 The transport tests now run on responses captured from the live server.
 
 `SKILL.md` is reorganized: each mode lists the files it must read and the ones to skip, client setup moved to `references/mcp-setup.md`, and there is a table of what to do when a write fails. It no longer cites a `PARTIAL_CREATE` code that the core contract does not have, and it says that `get_task_stories` returns the activity feed. The skill no longer activates on the bare word "publish".
+
+`init` writes every verb to `autonomous.allow`. It left out `task.move`, `task.assignee.add` and `task.due-date.set`, which the autonomous loop needs. `enabled` is still `false`, and existing configs do not change.
