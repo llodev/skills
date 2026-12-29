@@ -31,36 +31,32 @@ The `autonomous.scope` block in `.linear.json` defines what the agent is allowed
       "writesPerMinute": 30,
       "commentsPerMinute": 10,
     },
-    "auditLog": "./logs/linear/audit.log",
   },
 }
 ```
 
 ## Activation
 
-Three signals activate autonomous mode (checked in order):
+Three signals activate autonomous mode:
 
-1. `[autonomous]` sentinel anywhere in the user message.
-2. `--auto` flag on the invocation.
-3. `autonomous.enabled: true` in `.linear.json` with the calling agent providing a plan reference.
+1. `[autonomous]` anywhere in the user message.
+2. `--auto` on the invocation.
+3. `LLODEV_PM_TASKS_AUTONOMOUS=1` in the environment.
 
-All three require `autonomous.enabled: true` in config. The gate is a hard block — no bypass.
+All three also need `autonomous.enabled: true` in the config; without it the answer is `INVALID_CONFIG`. The config alone does not activate the mode.
 
-## Allowlist gate
+## Checks before a write
 
-Every verb invocation is checked against `autonomous.allow[]`. If the verb is not in the allowlist, the transport returns `UNSUPPORTED_VERB` (not an error — a policy rejection). The calling agent must handle this and prompt the user.
+- A verb outside `autonomous.allow[]` is `ALLOWLIST_VIOLATION`. Verbs banned by core, such as `task.delete`, are `FORBIDDEN_VERB` even when they are listed.
+- `autonomous.scope.teams` must contain the `team.id` of `.linear.json`. Anything else is `OUT_OF_SCOPE`.
+- `autonomous.scope.projects` is optional. When it is not empty, the project of the issue must be in it, else `OUT_OF_SCOPE`.
+- The target state must exist in `config.states[]`, else `INVALID_REQUEST`.
 
-Hard-coded forbidden verbs (never autonomous, regardless of allowlist): none in v1 — all 10 verbs are gated only by the allowlist. The core contract may add hard-coded forbidden verbs in future versions.
-
-## Linear scope rules
-
-- `autonomous.scope.teams` must contain the `team.id` from `.linear.json`. If the team id in the write request does not match any scope team, the transport returns `INVALID_REQUEST` with `{ reason: "out_of_scope" }`.
-- `autonomous.scope.projects` is optional. When present, the target project must match. When absent, all projects in the scoped teams are accessible.
-- State transitions must use types reachable in the team's workflow (`config.states[]` is the type allowlist). Targeting a type not present in `config.states[]` returns `INVALID_REQUEST`.
+The calling agent makes these checks before the first MCP call, and handles a refusal: it does not retry with another verb.
 
 ## Audit log
 
-Every autonomous verb invocation emits a structured log entry per [`../../pm-tasks-core/references/audit-log-format.md`](../../pm-tasks-core/references/audit-log-format.md). The `auditLog` path defaults to `./logs/linear/audit.log` (relative to config file location) and is created on first write.
+Every autonomous write adds one entry, in the format of core [`audit-log-format.md`](../../pm-tasks-core/references/audit-log-format.md). The runtime writes it to core's default location, `~/.local/share/llodev/pm-tasks/linear/audit.log`. An agent that writes the entries itself uses the same file.
 
 ## Write-through flow
 

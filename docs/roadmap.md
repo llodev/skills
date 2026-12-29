@@ -80,7 +80,7 @@ Conformance has two independent halves, and the coverage today is uneven on both
 | Adapter     | Request params guarded (mock rejects unknown keys) | Response shape captured from a live run |
 | ----------- | -------------------------------------------------- | --------------------------------------- |
 | **jira**    | ✅ `CREATE_JIRA_ISSUE_ALLOWED_KEYS`                | ❌                                      |
-| **linear**  | ✅ `SAVE_ISSUE_ALLOWED_KEYS`                       | ❌                                      |
+| **linear**  | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.4.0)                             |
 | **trello**  | ❌                                                 | ✅ (v1.10.1)                            |
 | **asana**   | ❌                                                 | ❌                                      |
 | **clickup** | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.0.0)                             |

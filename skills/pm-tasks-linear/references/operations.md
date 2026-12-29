@@ -4,105 +4,108 @@ Verb → MCP tool mapping for `@llodev/pm-tasks-linear`. All verbs return the co
 
 ## Verb → MCP tool
 
-| Core verb           | Linear MCP tool (`mcp__linear__*`)                           | Request arg(s)                                                                                          | Notes                                                                                                                                       |
-| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `task.create`       | `save_issue` (no `id`)                                       | `team`, `title`, `description?`, `state?`, `assignee?`, `labels?`, `dueDate?`, `estimate?`, `parentId?` | No `id` = create; embed `clientToken` in description as `[ct:<token>]`; sub-issues per Phase 5                                              |
-| `task.move`         | `save_issue` (id + `state`)                                  | `id`, `state` resolved by type                                                                          | Map `req.targetListOrSectionId`: `"open"` → `unstarted`, `"wip"` → `started`, `"done"` → `completed`; resolve via `config.states[]`         |
-| `checklist.check`   | `save_issue` (sub-issue id + `state`)                        | `id: req.itemId`, `state`                                                                               | `req.itemId` = sub-issue id; `complete` → type `completed`; `incomplete` → type `unstarted`; sub-issue created during `task.create` Phase 5 |
-| `task.close`        | `save_issue` (id + `state`)                                  | `id`, `state` resolved by type `completed`                                                              | Same upsert tool as `task.move`; type-based → locale/rename-safe                                                                            |
-| `task.due-date.set` | `save_issue` (id + `dueDate`)                                | `id`, `dueDate: req.dueAt.slice(0,10)`                                                                  | ISO 8601 → YYYY-MM-DD; native Linear field                                                                                                  |
-| `task.assignee.add` | `save_issue` (id + `assignee`)                               | `id`, `assignee: req.userId`                                                                            | Single-assignee set-not-add; accepts id / name / email / `"me"`                                                                             |
-| `task.comment.add`  | `save_comment` (issueId + body)                              | `issueId: req.taskId`, `body: req.text`                                                                 | Markdown; **literal newlines** (per MCP server instructions — not `\n` escape sequences); apply attribution prefix if enabled               |
-| `task.parent.set`   | `save_issue` (id + `parentId`)                               | `id`, `parentId: req.parentId \| null`                                                                  | Arbitrary depth; `null` detaches from parent                                                                                                |
-| `task.estimate.set` | `get_issue` (read labels) → `save_issue` (estimate + labels) | Two-call; see § Estimation                                                                              | Normalize via core `normalizeEstimate`; `est:<slug>` label idempotency under replace-set; see [`estimation.md`](estimation.md)              |
-| `task.sprint.set`   | `list_cycles` → `save_issue` (id + `cycle`)                  | Two-call; see § Sprint                                                                                  | Team-gated (`config.cycles.enabled`); `NOT_APPLICABLE` when disabled; see [`../SKILL.md`](../SKILL.md) § Sprint                             |
+| Core verb           | Linear MCP tool                                                       | Arguments                                                                         | Notes                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `task.create`       | `CreateIssue`, then `RetrieveEntities`                                | `team: { id }`, `title`, `description?`, `dueDate?: { date }`, `project?: { id }` | The answer has no URL, so it is read afterwards. If only that read fails, the issue still exists: the result is `ok` without `url` |
+| `task.move`         | `UpdateIssue`                                                         | `state`                                                                           | See § State resolution                                                                                                             |
+| `checklist.check`   | `UpdateIssue`                                                         | `state`, on the issue in `req.itemId`                                             | `complete` → type `completed`, `incomplete` → type `unstarted`                                                                     |
+| `task.close`        | `UpdateIssue`                                                         | `state` of type `completed`                                                       |                                                                                                                                    |
+| `task.due-date.set` | `UpdateIssue`                                                         | `dueDate: { date: "YYYY-MM-DD" }`                                                 |                                                                                                                                    |
+| `task.assignee.add` | `UpdateIssue`                                                         | `assignee: { id }`                                                                | Replaces. `req.userId` is a UUID, `"me"`, or an alias, name or email from `members[]`                                              |
+| `task.comment.add`  | `PostComment`                                                         | `body`, `target: { type: "Issue", id }`                                           | Markdown. The answer has no timestamp; `postedAt` is the local time of the call                                                    |
+| `task.parent.set`   | `UpdateIssue`                                                         | `parent: { id }` or `null`                                                        | Any depth                                                                                                                          |
+| `task.estimate.set` | `RetrieveEntities` → `UpdateIssue` (estimate) → `UpdateIssue` (label) | `estimate: { points }`, `labels`                                                  | See [`estimation.md`](estimation.md)                                                                                               |
+| `task.sprint.set`   | `UpdateIssue`                                                         | `cycle`                                                                           | See § Cycles                                                                                                                       |
 
-## `<task-ref>` resolution for Linear
+Every `UpdateIssue` also takes `issue: { id }`.
 
-Accept, in order:
+## Issue references
 
-1. Full Linear permalink (`https://linear.app/<team>/issue/LEO-N`).
-2. Bare identifier (`LEO-42`, `TEAMKEY-N`).
-3. UUID (string matching Linear UUID format).
-4. Alias from `.linear.json` `taskAliases[]`.
-5. `clientToken` match in audit log (most recent).
-6. Otherwise → `{ ok: false, code: "REF_NOT_RESOLVED", candidates: [...] }`.
+`UpdateIssue` and `PostComment` accept a UUID only. `RetrieveEntities` accepts a UUID, a key or a URL, so it resolves the other two:
 
-Identifiers and UUIDs are **interchangeable** on all Linear MCP tools — the MCP resolves both.
+```json
+{
+  "entities": [{ "type": "Issue", "id": "ENG-42" }],
+  "selectByType": { "Issue": { "identifier": true, "url": true, "status": true, "labels": true } }
+}
+```
 
-## `task.move` — state resolution
+The answer is `{ "entities": [{ "id": "<uuid>", … }] }`. An unknown issue gives `{ "entities": [] }`, not an error, and a deleted one comes back with `trashed: true`. Both are `NOT_FOUND`. One call takes at most 10 entities.
 
-Linear states are resolved by **type** against `config.states[]` (scoped to team). The `type` field is the stable reference; state names and display labels change with team customization.
+Without a reference, look in the audit log for the `clientToken`, or search for the title. Several matches are `REF_NOT_RESOLVED`, with the candidates.
 
-Core target → Linear state type:
+## Answers and warnings
 
-| Core `targetListOrSectionId` | Linear type     |
-| ---------------------------- | --------------- |
-| `"open"`                     | `unstarted`     |
-| `"wip"`                      | `started`       |
-| `"done"`                     | `completed`     |
-| raw type string              | passed directly |
+`CreateIssue` and `UpdateIssue` answer `{ "issue": { "id", "title", "identifier" } }`. A field the team does not support can be skipped in that same successful answer:
 
-If no state matches the target type in `config.states[]`, return `INVALID_REQUEST` with hint to re-run `pm-tasks-linear init` to refresh state list.
+```json
+{
+  "issue": { "id": "…", "title": "…", "identifier": "ENG-42" },
+  "warnings": ["The requested cycle was not applied because the team doesn't use cycles."]
+}
+```
 
-## `checklist.check` — sub-issue model
+"was not applied" is a failed write: `NOT_APPLICABLE`. Two exceptions come back as `ok: true` with `details.warnings`, and must be reported: any warning on `CreateIssue`, because the issue exists, and any other text on `UpdateIssue`.
 
-Linear has no native checklist. Checklist items are modelled as sub-issues (`save_issue { parentId }`).
+## State resolution
 
-Request field semantics (Linear-specific):
+| Core target        | State type  |
+| ------------------ | ----------- |
+| `"open"`           | `unstarted` |
+| `"wip"`            | `started`   |
+| `"done"`           | `completed` |
+| a type, id or name | itself      |
 
-| `req` field       | complete                                   | incomplete                                 |
-| ----------------- | ------------------------------------------ | ------------------------------------------ |
-| `req.taskId`      | parent issue id                            | parent issue id                            |
-| `req.itemId`      | **sub-issue id** to move to completed type | **sub-issue id** to move to unstarted type |
-| `req.targetState` | `"complete"`                               | `"incomplete"`                             |
+The first entry of `config.states[]` with that type, id or name gives `state: { id }`. A team can have several states of one type, so order `states[]` with the one you want first. When the config has none, the type goes as `{ type }` and Linear picks the state; any other text goes as `{ name }` and is refused when the team does not have it. Names are for something the user typed; an agent chooses by type. In autonomous mode there is no such fallback: a state that is not in `config.states[]` is `INVALID_REQUEST`.
 
-The SKILL / adapter layer is responsible for passing the sub-issue id in `req.itemId`. The transport does not validate format.
+## Labels
 
-Idempotency: `save_issue { id: subIssueId, state }` is idempotent — re-applying the same state type is a no-op.
+- In `CreateIssue`: `labels: [{ id }]`.
+- In `UpdateIssue`: operations, `[{ "type": "add", "ids": ["…"] }, { "type": "remove", "ids": ["…"] }]`. Both can go in one call, and labels that are not named stay.
 
-## Temporal handling (lifecycle fidelity)
+## Cycles
 
-Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifecycle-fidelity.md`](../../pm-tasks-core/references/lifecycle-fidelity.md) for Linear. **Create** is typed; **start** and **close** are **already handled natively by Linear's state machine** — this section documents that; there is no new runtime behavior for start/close.
+`req.sprintRef` is `"current"`, `"next"`, a cycle UUID, or a cycle name or number. A name or number needs `ListCycles` with `select: { id, name, number }`, because `number` is not in the default answer. No match is `NOT_FOUND`, and nothing is written. With `cycles.enabled: false` the verb answers `NOT_APPLICABLE` without a call.
 
-**Create (typed).** The core `TaskCreateRequest.dueDate` (ISO 8601) maps to `dueDate` (`YYYY-MM-DD`) on `save_issue` — wired in the typed transport (`src/transport-linear.ts` `taskCreate`). The remaining create-time fields stay on the SKILL-orchestrated Phase 4/5 path (they need `.linear.json` resolution / replace-set label logic the config-free typed mapping does not do):
+## Temporal handling
 
-| Core create field | Linear mapping                                           | Where                                    |
-| ----------------- | -------------------------------------------------------- | ---------------------------------------- |
-| `dueDate`         | `dueDate` (`YYYY-MM-DD`)                                 | typed transport `taskCreate`             |
-| `estimate`        | Linear estimate field + `est:<slug>` label (replace-set) | SKILL Phase 4/5 + `task.estimate.set`    |
-| `labels`          | `labels[]` (replace-set, id-resolved)                    | SKILL Phase 4/5, config-aware            |
-| `priority`        | `priority` (0–4)                                         | SKILL Phase 4/5 (future typed increment) |
+Linear version of the principle in core [`lifecycle-fidelity.md`](../../pm-tasks-core/references/lifecycle-fidelity.md).
 
-**Start (move → WIP) — already native.** `task.move(id, "wip")` resolves to a `started`-type state (`save_issue { id, state }`). Linear **auto-stamps `startedAt`** the first time an issue enters a started-type state. No extra call, no config — the existing `task.move` already produces the start timestamp.
+| Moment | What to do                             | What Linear does                                         |
+| ------ | -------------------------------------- | -------------------------------------------------------- |
+| Create | send `dueDate`, the plan               |                                                          |
+| Start  | `task.move(_, "wip")`                  | sets `startedAt` when the issue enters a `started` state |
+| Close  | `task.close`; leave `dueDate` as it is | sets `completedAt`                                       |
 
-**Close (native — no overwrite).** `task.close` moves the issue to a `completed`-type state; Linear **auto-stamps `completedAt`** (the actual completion). Leave `dueDate` untouched: it stays = the **plan**. **Never overwrite `dueDate` at close** on Linear (unlike Trello). `startedAt`/`completedAt` are read-only from the adapter's perspective — the adapter never writes them. This makes Linear the lightest adapter on the fidelity axis: create-time `dueDate` is the only new behavior; start and close were already faithful.
+Labels, assignee, estimate and priority at creation are chosen in Phases 4 and 5. The typed `taskCreate` sends only title, description, date and project.
 
 ## Idempotency
 
-| Verb                | Idempotency rule                                                                                               |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `task.create`       | Before creating, search via `list_issues` for `[ct:<token>]` in description. If found, return existing ref.    |
-| `task.move`         | Re-applying same state type is a no-op (Linear silently accepts).                                              |
-| `task.close`        | Natural — `completed` state is a no-op if already completed.                                                   |
-| `task.estimate.set` | `est:*` labels stripped and rewritten on every call — last write wins; re-run safe.                            |
-| others              | Natural or `clientToken`-based; see [`crud-vocabulary.md`](../../pm-tasks-core/references/crud-vocabulary.md). |
+| Verb                                         | Rule                                                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `task.create`                                | Linear does not deduplicate. Search for the title with `SearchEntities`, and check the description of the candidates for `[ct:<token>]`. The search is by meaning, so the token alone may not be found |
+| `task.move`, `task.close`, `checklist.check` | repeating the same state changes nothing                                                                                                                                                               |
+| `task.estimate.set`                          | the last estimate wins; its `est:` label replaces the older one                                                                                                                                        |
+| `task.comment.add`                           | repeating posts a second comment. With a `clientToken`, start the comment with `[ct:<token>]` and look for it first with `QueryIssueActivity`; the typed runtime does not do this                      |
 
 ## Error codes
 
-| Code               | When                                                                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOT_APPLICABLE`   | `task.sprint.set` when `config.cycles.enabled === false`; `task.estimate.set` when `config.estimation.enabled === false`               |
-| `INVALID_REQUEST`  | `task.estimate.set` when `linearTarget === "points"` but strategy produces no points; `task.due-date.set` with missing/invalid `dueAt` |
-| `NOT_FOUND`        | Referenced issue id / identifier does not exist                                                                                        |
-| `UNSUPPORTED_VERB` | Verb not in manifest (none for this adapter — all 10 verbs are implemented)                                                            |
-| `MCP_ERROR`        | Linear MCP returned an error; surface raw message                                                                                      |
+| Code              | When                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`       | "Could not find or access …", `entities: []`, or no cycle with that name or number                                                                        |
+| `INVALID_REQUEST` | invalid arguments, a state the team does not have, an unknown person, a missing `dueAt`, or `linearTarget: "points"` with a strategy that gives no points |
+| `NOT_APPLICABLE`  | cycles or estimation disabled in the config, estimates turned off in the team, or a field "not applied"                                                   |
+| `AUTH_ERROR`      | the MCP session has no access                                                                                                                             |
+| `RATE_LIMITED`    | too many calls: wait, then resend only what did not land                                                                                                  |
+| `MCP_ERROR`       | anything else; `details.message` has the original text                                                                                                    |
+
+"Could not find or access" also covers an issue that exists in a workspace the session cannot see.
 
 ## Result envelope — Linear-specific `details`
 
 | Verb                | `details` fields                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------- |
-| `task.create`       | `{ id: "LEO-42", url?: string }`                                                      |
+| `task.create`       | `{ id: "<uuid>", url?: string }`                                                      |
 | `task.move`         | `{ previousListOrSectionId: null, newListOrSectionId: "<stateId>" }`                  |
 | `checklist.check`   | `{ previousState: "incomplete" or "complete", newState: "complete" or "incomplete" }` |
 | `task.close`        | `{ closed: true, movedToListOrSectionId: "<stateId>" }`                               |
@@ -111,4 +114,4 @@ Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifec
 | `task.comment.add`  | `{ commentId: "<id>", postedAt: "<ISO8601>" }`                                        |
 | `task.parent.set`   | `{ previousParentId: null, newParentId: "<issueId or null>" }`                        |
 | `task.estimate.set` | `{ normalized: NormalizedEstimate, fieldWritten: "estimate" or null }`                |
-| `task.sprint.set`   | `{ previousSprintRef: null, newSprintRef: "<cycleId>" }`                              |
+| `task.sprint.set`   | `{ previousSprintRef: null, newSprintRef: "<cycleId>", "current" or "next" }`         |

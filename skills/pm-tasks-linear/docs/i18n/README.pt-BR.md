@@ -27,7 +27,7 @@ O Linear utiliza o **Linear MCP** via Streamable-HTTP em `https://mcp.linear.app
 
 Para qualquer agente compatível com MCP (Claude Code, Cursor, Codex, Windsurf, Cline, Roo Code):
 
-- **Claude Code**: `claude mcp add linear -s project -- npx -y @linear/mcp-server` (ou siga o [guia de setup do MCP do Linear](https://linear.app/docs/mcp)) e aprove o fluxo OAuth no seu navegador.
+- **Claude Code**: `claude mcp add --transport http linear https://mcp.linear.app/mcp` e depois `/mcp` para entrar (veja também o [guia de setup do MCP do Linear](https://linear.app/docs/mcp)).
 - **Cursor / Windsurf / Cline / Roo Code**: adicione uma entrada MCP nas configurações do agente apontando para `https://mcp.linear.app/mcp`.
 - **Codex**: adicione uma entrada `[mcp_servers.linear]` em `~/.codex/config.toml`.
 
@@ -35,34 +35,18 @@ No Claude Code, verifique com `claude mcp list` — `linear` deve aparecer como 
 
 ## Setup da config
 
-O script `init` enumera seu time do Linear, estados, labels, membros e configurações de estimativa, e então escreve um `.linear.json`. Execute-o a partir de uma sessão de agente que já tenha o Linear MCP conectado, ou de forma independente com uma chave de API do Linear.
-
-**Modo MCP (recomendado):**
-
-```bash
-npx @llodev/pm-tasks-linear init
-```
-
-Siga os prompts. O script usa o Linear MCP para descobrir os metadados do seu time — sem credenciais adicionais.
-
-**GraphQL standalone (sem MCP):**
-
-Crie uma chave de API pessoal em [linear.app/settings/api](https://linear.app/settings/api), depois:
+O `init` lê o time, os estados, as labels, os membros e as configurações de estimativa do Linear e escreve o `.linear.json`. Crie uma chave de API pessoal em [linear.app/settings/api](https://linear.app/settings/api) e depois:
 
 ```bash
 export LINEAR_API_KEY=lin_api_...
 npx @llodev/pm-tasks-linear init
 ```
 
-Escolha onde salvar a config:
+A chave serve só para essa leitura e nunca é gravada no arquivo.
 
-- **local** → `./.linear.json` (recomendado para configurações por projeto, pode ser commitado).
-- **global** → padrão da plataforma:
-  - macOS / Linux (XDG): `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json`, ou `~/.config/llodev/pm-tasks/linear.json`.
-  - Windows: `%APPDATA%\llodev\pm-tasks\linear.json`.
-  - Personalizar com `LLODEV_PM_TASKS_CONFIG_HOME=/seu/caminho`.
+**Sem chave:** peça ao seu agente, com o Linear MCP conectado, para criar o `.linear.json` do seu time. Em código, `runInit({ mcp })` faz o mesmo pelo MCP.
 
-O prompt do init exibe o caminho absoluto onde o arquivo será salvo.
+O arquivo vai para `./.linear.json`; use `--output <caminho>` para outro lugar. A skill também lê a config global: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` ou `~/.config/llodev/pm-tasks/linear.json` no macOS e no Linux, `%APPDATA%\llodev\pm-tasks\linear.json` no Windows. `LLODEV_PM_TASKS_CONFIG_HOME` muda essa pasta.
 
 Execute verificações de saúde do workspace a qualquer momento com:
 
@@ -87,17 +71,17 @@ npx @llodev/pm-tasks-linear init --doctor
 
 ## Notas específicas do Linear
 
-**Sub-issues como checklists:** O Linear não tem checklists nativas. Os itens de checklist do card genérico se tornam **sub-issues** (`save_issue { parentId }`). `checklist.check` move a sub-issue para o estado completado.
+**Sub-issues como checklists:** O Linear não tem checklists nativas. Os itens de checklist do card genérico se tornam **sub-issues** (`CreateIssue` + `parent`). `checklist.check` move a sub-issue para o estado completado.
 
 **Estados por tipo:** O adaptador resolve estados por tipo (`unstarted`, `started`, `completed`, `canceled`) — nunca por nome. Os nomes de estado são dependentes de idioma e podem ser personalizados pelo time.
 
 **Atribuição única:** O Linear suporta apenas um responsável por issue. `task.assignee.add` é uma operação de definição — substitui o responsável atual.
 
-**Labels como conjunto de substituição:** Qualquer escrita de labels sobrescreve toda a lista. O adaptador sempre lê as labels atuais antes de escrever (leitura-modificação-escrita).
+**Labels são operações:** As atualizações adicionam e removem labels por id, então as labels que o adapter não cita continuam na issue. Só as labels `est:<slug>` são substituídas.
 
 **Ciclos = sprints:** `task.sprint.set` atribui uma issue a um ciclo do Linear. Ciclos são específicos do time — ative-os nas Configurações do time antes de usar. Retorna `NOT_APPLICABLE` quando ciclos estão desabilitados.
 
-**Upsert com save_issue:** Quando `id` está ausente, `save_issue` **cria** uma nova issue. Sempre passe `id` em atualizações — omiti-lo cria silenciosamente uma duplicata.
+**Chaves e UUIDs:** `ENG-42` e URLs de issues funcionam como referência. O adapter as resolve para o UUID que o Linear exige nas escritas.
 
 ## Documentação
 
