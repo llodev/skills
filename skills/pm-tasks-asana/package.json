@@ -59,6 +59,9 @@
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1"
   },
+  "devDependencies": {
+    "@llodev/pm-tasks-testkit": "workspace:^"
+  },
   "publishConfig": {
     "access": "public"
   },

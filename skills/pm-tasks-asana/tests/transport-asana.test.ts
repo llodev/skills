@@ -1,509 +1,324 @@
 import { describe, it, expect } from "vitest";
-import { createAsanaTransport, type McpCaller } from "../src/transport-asana.js";
+import {
+  createAsanaTransport,
+  type AsanaConfig,
+  type CreateAsanaTransportOptions,
+} from "../src/transport-asana.js";
+import { makeMcp, mcpFixture } from "./helpers/mcp-stub.js";
 
-interface CallRecord {
-  tool: string;
-  args: Record<string, unknown>;
+const PROJECT = "1200000000000001";
+const OTHER_PROJECT = "1200000000000002";
+const SECTION = "1200000000000011";
+const TASK = "1200000000000101";
+const USER = "1200000000000201";
+const STORY = "1200000000000301";
+
+const CREATED = mcpFixture("create_tasks.created");
+const UPDATED = mcpFixture("update_tasks.updated");
+const MOVED = mcpFixture("update_tasks.moved");
+const NO_CHANGE = mcpFixture("update_tasks.no_change");
+const FORBIDDEN = mcpFixture("update_tasks.failed_forbidden");
+const COMMENTED = mcpFixture("add_comment.created");
+const MEMBERSHIPS = mcpFixture("get_task.memberships");
+
+const CONFIG: AsanaConfig = {
+  projects: [
+    { id: OTHER_PROJECT, alias: "other" },
+    { id: PROJECT, alias: "main" },
+  ],
+  sections: [{ id: SECTION, projectAlias: "main" }],
+};
+
+function setup(responses: Record<string, unknown>, config?: AsanaConfig) {
+  const { mcp, calls } = makeMcp(responses);
+  const opts: CreateAsanaTransportOptions = config ? { mcp, config } : { mcp };
+  return { transport: createAsanaTransport(opts), calls };
 }
-
-function makeMcp(responses: Map<string, unknown>): { mcp: McpCaller; calls: CallRecord[] } {
-  const calls: CallRecord[] = [];
-  const mcp: McpCaller = async (tool, args) => {
-    calls.push({ tool, args });
-    if (responses.has(tool)) {
-      const resp = responses.get(tool);
-      if (resp instanceof Error) throw resp;
-      return resp;
-    }
-    throw new Error(`Unexpected MCP call: ${tool}`);
-  };
-  return { mcp, calls };
-}
-
-// ---------------------------------------------------------------------------
-// 1. taskCreate
-// ---------------------------------------------------------------------------
 
 describe("createAsanaTransport — taskCreate", () => {
-  it("success: dispatches create_tasks and returns gid + permalink_url", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        [
-          "mcp__claude_ai_Asana__create_tasks",
-          { tasks: [{ gid: "task1", permalink_url: "https://app.asana.com/0/p/task1" }] },
-        ],
-      ]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCreate({
-      boardOrProjectId: "projX",
-      listOrSectionId: "secY",
-      name: "Hello",
-      description: "world",
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__create_tasks");
-    expect(calls[0].args).toEqual({
-      tasks: [
-        {
-          name: "Hello",
-          notes: "world",
-          memberships: [{ project: "projX", section: "secY" }],
+  const req = { boardOrProjectId: PROJECT, listOrSectionId: SECTION, name: "Hello" };
+
+  it("sends project_id + section_id and reads the task from data[]", async () => {
+    const { transport, calls } = setup({ create_tasks: CREATED });
+    const result = await transport.taskCreate({ ...req, description: "world" });
+    expect(calls).toEqual([
+      {
+        tool: "create_tasks",
+        args: {
+          tasks: [{ name: "Hello", project_id: PROJECT, section_id: SECTION, notes: "world" }],
         },
-      ],
-    });
+      },
+    ]);
     expect(result).toEqual({
       ok: true,
-      data: { id: "task1", url: "https://app.asana.com/0/p/task1" },
+      data: {
+        id: TASK,
+        url: `https://app.asana.com/1/1200000000000000/project/${PROJECT}/task/${TASK}`,
+      },
     });
   });
 
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__create_tasks", new Error("boom")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
+  it("reports a rejected task instead of success", async () => {
+    const { transport } = setup({ create_tasks: mcpFixture("create_tasks.failed_section") });
+    const result = await transport.taskCreate({ ...req, listOrSectionId: "1" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "INVALID_REQUEST",
+      details: { message: "memberships: [0]: section: Unknown object: 1", verb: "task.create" },
     });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "boom" } });
   });
 
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", new Error("Asana returned 404 not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
+  it("omits url when the server sends none", async () => {
+    const { transport } = setup({
+      create_tasks: { data: [{ gid: TASK }], failed: [], summary: "" },
     });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
+    expect(await transport.taskCreate(req)).toEqual({ ok: true, data: { id: TASK } });
   });
 
-  it("special: clientToken embeds [ct:<token>] prefix in notes", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
-      description: "body",
-      clientToken: "tok-1",
-    });
-    const sent = calls[0].args.tasks as Array<Record<string, unknown>>;
-    expect(sent[0].notes).toBe("[ct:tok-1] body");
+  it.each([
+    ["description and token", { description: "body", clientToken: "abc" }, "[ct:abc] body"],
+    ["token only", { clientToken: "abc" }, "[ct:abc]"],
+    ["neither", {}, undefined],
+  ])("notes: %s", async (_label, extra, notes) => {
+    const { transport, calls } = setup({ create_tasks: CREATED });
+    await transport.taskCreate({ ...req, ...extra });
+    const [task] = calls[0].args.tasks as Array<Record<string, unknown>>;
+    expect(task.notes).toBe(notes);
+    expect("notes" in task).toBe(notes !== undefined);
   });
 
-  it("special: no description AND no clientToken → notes key is absent", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
-    });
-    const sent = calls[0].args.tasks as Array<Record<string, unknown>>;
-    expect(Object.prototype.hasOwnProperty.call(sent[0], "notes")).toBe(false);
+  it("maps dueDate to due_on and omits it when absent", async () => {
+    const { transport, calls } = setup({ create_tasks: CREATED });
+    await transport.taskCreate({ ...req, dueDate: "2027-01-15" });
+    await transport.taskCreate(req);
+    const items = calls.map((c) => (c.args.tasks as Array<Record<string, unknown>>)[0]);
+    expect(items[0].due_on).toBe("2027-01-15");
+    expect("due_on" in items[1]).toBe(false);
   });
 
-  it("maps req.dueDate to due_on (YYYY-MM-DD) on the create_tasks payload", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
-      dueDate: "2026-07-20T00:00:00.000Z",
-    });
-    const sent = calls[0].args.tasks as Array<Record<string, unknown>>;
-    expect(sent[0].due_on).toBe("2026-07-20");
-  });
-
-  it("omits due_on when dueDate is absent", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCreate({ boardOrProjectId: "p", listOrSectionId: "s", name: "n" });
-    const sent = calls[0].args.tasks as Array<Record<string, unknown>>;
-    expect(Object.prototype.hasOwnProperty.call(sent[0], "due_on")).toBe(false);
-  });
-
-  it("short-circuits to INVALID_REQUEST (no MCP call) when dueDate is malformed", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__create_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCreate({
-      boardOrProjectId: "p",
-      listOrSectionId: "s",
-      name: "n",
-      dueDate: "not-a-date",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("INVALID_REQUEST");
+  it("rejects a malformed dueDate without calling the MCP", async () => {
+    const { transport, calls } = setup({ create_tasks: CREATED });
+    const result = await transport.taskCreate({ ...req, dueDate: "15/01/2027" });
+    expect(result).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
     expect(calls).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 2. taskMove
-// ---------------------------------------------------------------------------
 
 describe("createAsanaTransport — taskMove", () => {
-  it("success: dispatches update_tasks with memberships and returns null previous + new target", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "task1" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskMove({ taskId: "task1", targetListOrSectionId: "secZ" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "task1", memberships: [{ project: "", section: "secZ" }] }],
-    });
-    expect(result).toEqual({
-      ok: true,
-      data: { previousListOrSectionId: null, newListOrSectionId: "secZ" },
-    });
+  const req = { taskId: TASK, targetListOrSectionId: SECTION };
+  const moveCall = {
+    tool: "update_tasks",
+    args: {
+      tasks: [{ task: TASK, add_projects: [{ project_id: PROJECT, section_id: SECTION }] }],
+    },
+  };
+  const moved = {
+    ok: true,
+    data: { previousListOrSectionId: null, newListOrSectionId: SECTION },
+  };
+
+  it("takes the project from the configured section, in one call", async () => {
+    const { transport, calls } = setup({ update_tasks: MOVED }, CONFIG);
+    expect(await transport.taskMove(req)).toEqual(moved);
+    expect(calls).toEqual([moveCall]);
   });
 
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("server crashed")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskMove({ taskId: "t", targetListOrSectionId: "s" });
-    expect(result).toEqual({
-      ok: false,
-      code: "MCP_ERROR",
-      details: { message: "server crashed" },
-    });
+  it.each([
+    ["no config", undefined],
+    ["section not in config", { ...CONFIG, sections: [] }],
+    ["section with an unknown project alias", { ...CONFIG, projects: [] }],
+  ])("reads the task's project when there is %s", async (_label, config) => {
+    const { transport, calls } = setup({ get_task: MEMBERSHIPS, update_tasks: MOVED }, config);
+    expect(await transport.taskMove(req)).toEqual(moved);
+    expect(calls).toEqual([
+      {
+        tool: "get_task",
+        args: {
+          task_id: TASK,
+          include_comments: false,
+          include_subtasks: false,
+          opt_fields: "memberships.project.gid",
+        },
+      },
+      moveCall,
+    ]);
   });
 
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("404 not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskMove({ taskId: "t", targetListOrSectionId: "s" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 3. checklistCheck
-// ---------------------------------------------------------------------------
-
-describe("createAsanaTransport — checklistCheck", () => {
-  it("success: dispatches update_tasks on subtask gid and infers previous state", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "sub1", completed: true }] }],
-      ]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.checklistCheck({
-      taskId: "parent1",
-      checklistId: "ignored",
-      itemId: "sub1",
-      targetState: "complete",
+  it.each([
+    ["no project", []],
+    ["several projects", [{ project: { gid: PROJECT } }, { project: { gid: OTHER_PROJECT } }]],
+  ])("does not guess when the task is in %s", async (_label, memberships) => {
+    const { transport, calls } = setup({
+      get_task: { data: { gid: TASK, memberships } },
+      update_tasks: MOVED,
     });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "sub1", completed: true }],
-    });
-    expect(result).toEqual({
-      ok: true,
-      data: { previousState: "incomplete", newState: "complete" },
-    });
+    expect(await transport.taskMove(req)).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    expect(calls.map((c) => c.tool)).toEqual(["get_task"]);
   });
 
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", new Error("bad")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.checklistCheck({
-      taskId: "p",
-      checklistId: "cl",
-      itemId: "sub",
-      targetState: "complete",
-    });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "bad" } });
-  });
-
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("404 not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.checklistCheck({
-      taskId: "p",
-      checklistId: "cl",
-      itemId: "sub",
-      targetState: "incomplete",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
+  it("reports an unexpected get_task shape and writes nothing", async () => {
+    const { transport, calls } = setup({ get_task: {}, update_tasks: MOVED });
+    expect(await transport.taskMove(req)).toMatchObject({ ok: false, code: "MCP_ERROR" });
+    expect(calls.map((c) => c.tool)).toEqual(["get_task"]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. taskClose
-// ---------------------------------------------------------------------------
-
-describe("createAsanaTransport — taskClose", () => {
-  it("success: dispatches update_tasks with completed:true and returns closed:true (no movedToListOrSectionId)", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "t", completed: true }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskClose({ taskId: "t" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "t", completed: true }],
+describe("createAsanaTransport — other update_tasks verbs", () => {
+  it.each(["complete", "incomplete"] as const)("checklistCheck → %s", async (targetState) => {
+    const { transport, calls } = setup({ update_tasks: UPDATED });
+    const result = await transport.checklistCheck({
+      taskId: "parent",
+      checklistId: "parent",
+      itemId: TASK,
+      targetState,
     });
+    const complete = targetState === "complete";
+    expect(calls[0].args).toEqual({ tasks: [{ task: TASK, completed: complete }] });
+    expect(result).toEqual({
+      ok: true,
+      data: { previousState: complete ? "incomplete" : "complete", newState: targetState },
+    });
+  });
+
+  it("taskClose completes in one call and ignores closeListOrSectionId", async () => {
+    const { transport, calls } = setup({ update_tasks: UPDATED });
+    const result = await transport.taskClose({ taskId: TASK, closeListOrSectionId: SECTION });
+    expect(calls).toEqual([
+      { tool: "update_tasks", args: { tasks: [{ task: TASK, completed: true }] } },
+    ]);
     expect(result).toEqual({ ok: true, data: { closed: true } });
-    if (result.ok) {
-      expect(Object.prototype.hasOwnProperty.call(result.data, "movedToListOrSectionId")).toBe(
-        false,
-      );
-    }
   });
 
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", new Error("nope")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskClose({ taskId: "t" });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "nope" } });
+  it("taskDueDateSet sends YYYY-MM-DD and echoes the original ISO", async () => {
+    const { transport, calls } = setup({ update_tasks: UPDATED });
+    const dueAt = "2027-01-20T15:30:00.000Z";
+    const result = await transport.taskDueDateSet({ taskId: TASK, dueAt });
+    expect(calls[0].args).toEqual({ tasks: [{ task: TASK, due_on: "2027-01-20" }] });
+    expect(result).toEqual({ ok: true, data: { previousDueAt: null, newDueAt: dueAt } });
   });
 
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("404 not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskClose({ taskId: "t" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
-  });
+  it.each(["", "soon", "2027/01/20T00:00:00Z"])(
+    "taskDueDateSet rejects %j without calling the MCP",
+    async (dueAt) => {
+      const { transport, calls } = setup({ update_tasks: UPDATED });
+      const result = await transport.taskDueDateSet({ taskId: TASK, dueAt });
+      expect(result).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+      expect(calls).toHaveLength(0);
+    },
+  );
 
-  it("special: closeListOrSectionId is IGNORED — single update_tasks call, no section change in args, no movedToListOrSectionId key", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "t", completed: true }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskClose({ taskId: "t", closeListOrSectionId: "doneSec" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "t", completed: true }],
-    });
-    const argsStr = JSON.stringify(calls[0].args);
-    expect(argsStr.includes("doneSec")).toBe(false);
-    expect(argsStr.includes("memberships")).toBe(false);
-    expect(result).toEqual({ ok: true, data: { closed: true } });
-    if (result.ok) {
-      expect(Object.prototype.hasOwnProperty.call(result.data, "movedToListOrSectionId")).toBe(
-        false,
-      );
-    }
+  it("taskAssigneeAdd sets the primary assignee", async () => {
+    const { transport, calls } = setup({ update_tasks: UPDATED });
+    const result = await transport.taskAssigneeAdd({ taskId: TASK, userId: USER });
+    expect(calls[0].args).toEqual({ tasks: [{ task: TASK, assignee: USER }] });
+    expect(result).toEqual({ ok: true, data: { added: true, currentAssigneeIds: [USER] } });
   });
 });
-
-// ---------------------------------------------------------------------------
-// 5. taskDueDateSet
-// ---------------------------------------------------------------------------
-
-describe("createAsanaTransport — taskDueDateSet", () => {
-  it("success: converts ISO to YYYY-MM-DD for due_on and returns original ISO as newDueAt", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "t", due_on: "2026-06-22" }] }],
-      ]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskDueDateSet({
-      taskId: "t",
-      dueAt: "2026-06-22T15:30:00.000Z",
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "t", due_on: "2026-06-22" }],
-    });
-    expect(result).toEqual({
-      ok: true,
-      data: { previousDueAt: null, newDueAt: "2026-06-22T15:30:00.000Z" },
-    });
-  });
-
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", new Error("err")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskDueDateSet({
-      taskId: "t",
-      dueAt: "2026-01-01T00:00:00Z",
-    });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "err" } });
-  });
-
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("task not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskDueDateSet({
-      taskId: "t",
-      dueAt: "2026-01-01T00:00:00Z",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
-  });
-
-  it("special: full ISO with milliseconds and Z suffix is sliced to YYYY-MM-DD; data.newDueAt is the original ISO string", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "t" }] }]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const iso = "2026-12-31T23:59:59.999Z";
-    const result = await transport.taskDueDateSet({ taskId: "t", dueAt: iso });
-    expect(calls).toHaveLength(1);
-    const sent = calls[0].args.updates as Array<Record<string, unknown>>;
-    expect(sent[0].due_on).toBe("2026-12-31");
-    expect(result).toEqual({
-      ok: true,
-      data: { previousDueAt: null, newDueAt: iso },
-    });
-  });
-
-  it("special: malformed dueAt short-circuits to INVALID_REQUEST without calling MCP", async () => {
-    const { mcp, calls } = makeMcp(new Map());
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskDueDateSet({ taskId: "t", dueAt: "not-a-date" });
-    expect(calls).toHaveLength(0);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("INVALID_REQUEST");
-      expect(result.details).toMatchObject({ verb: "taskDueDateSet" });
-    }
-
-    const result2 = await transport.taskDueDateSet({ taskId: "t", dueAt: "" });
-    expect(calls).toHaveLength(0);
-    expect(result2.ok).toBe(false);
-    if (!result2.ok) {
-      expect(result2.code).toBe("INVALID_REQUEST");
-      expect(result2.details).toMatchObject({ verb: "taskDueDateSet" });
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 6. taskAssigneeAdd
-// ---------------------------------------------------------------------------
-
-describe("createAsanaTransport — taskAssigneeAdd", () => {
-  it("success: dispatches update_tasks with assignee and returns [userId] as currentAssigneeIds", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["mcp__claude_ai_Asana__update_tasks", { tasks: [{ gid: "t", assignee: { gid: "u1" } }] }],
-      ]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskAssigneeAdd({ taskId: "t", userId: "u1" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    expect(calls[0].args).toEqual({
-      updates: [{ task: "t", assignee: "u1" }],
-    });
-    expect(result).toEqual({
-      ok: true,
-      data: { added: true, currentAssigneeIds: ["u1"] },
-    });
-  });
-
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", new Error("err")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskAssigneeAdd({ taskId: "t", userId: "u" });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "err" } });
-  });
-
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__update_tasks", new Error("user not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskAssigneeAdd({ taskId: "t", userId: "u" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 7. taskCommentAdd
-// ---------------------------------------------------------------------------
 
 describe("createAsanaTransport — taskCommentAdd", () => {
-  it("success: dispatches add_comment and returns commentId + postedAt from created_at", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        [
-          "mcp__claude_ai_Asana__add_comment",
-          { gid: "story1", created_at: "2026-06-22T20:00:00Z" },
-        ],
-      ]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCommentAdd({ taskId: "t", text: "hello" });
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("mcp__claude_ai_Asana__add_comment");
-    expect(calls[0].args).toEqual({ task: "t", text: "hello" });
+  it("sends task_id and reads the story from data", async () => {
+    const { transport, calls } = setup({ add_comment: COMMENTED });
+    const result = await transport.taskCommentAdd({ taskId: TASK, text: "hi", clientToken: "abc" });
+    expect(calls).toEqual([{ tool: "add_comment", args: { task_id: TASK, text: "[ct:abc] hi" } }]);
     expect(result).toEqual({
       ok: true,
-      data: { commentId: "story1", postedAt: "2026-06-22T20:00:00Z" },
+      data: { commentId: STORY, postedAt: "2026-12-29T18:28:54.512Z" },
     });
   });
 
-  it("MCP throws generic Error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["mcp__claude_ai_Asana__add_comment", new Error("err")]]));
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCommentAdd({ taskId: "t", text: "hi" });
-    expect(result).toEqual({ ok: false, code: "MCP_ERROR", details: { message: "err" } });
-  });
-
-  it("MCP throws 404 → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(
-      new Map([["mcp__claude_ai_Asana__add_comment", new Error("task not found")]]),
-    );
-    const transport = createAsanaTransport({ mcp });
-    const result = await transport.taskCommentAdd({ taskId: "t", text: "hi" });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("NOT_FOUND");
-  });
-
-  it("special: clientToken prefixes [ct:<token>] to text", async () => {
-    const { mcp, calls } = makeMcp(new Map([["mcp__claude_ai_Asana__add_comment", { gid: "x" }]]));
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCommentAdd({ taskId: "t", text: "hi", clientToken: "tok-9" });
-    expect(calls[0].args.text).toBe("[ct:tok-9] hi");
-  });
-
-  it("special: no clientToken → text has NO prefix", async () => {
-    const { mcp, calls } = makeMcp(new Map([["mcp__claude_ai_Asana__add_comment", { gid: "x" }]]));
-    const transport = createAsanaTransport({ mcp });
-    await transport.taskCommentAdd({ taskId: "t", text: "hi" });
+  it("sends the text unchanged without a clientToken", async () => {
+    const { transport, calls } = setup({ add_comment: COMMENTED });
+    await transport.taskCommentAdd({ taskId: TASK, text: "hi" });
     expect(calls[0].args.text).toBe("hi");
   });
+
+  it("accepts a story the caller already unwrapped, and falls back to now for postedAt", async () => {
+    const { transport } = setup({ add_comment: { gid: STORY } });
+    const result = await transport.taskCommentAdd({ taskId: TASK, text: "hi" });
+    expect(result).toMatchObject({ ok: true, data: { commentId: STORY } });
+    if (result.ok) expect(Number.isNaN(Date.parse(result.data.postedAt))).toBe(false);
+  });
+
+  it("reports an unexpected shape", async () => {
+    const { transport } = setup({ add_comment: { data: {} } });
+    expect(await transport.taskCommentAdd({ taskId: TASK, text: "hi" })).toMatchObject({
+      ok: false,
+      code: "MCP_ERROR",
+      details: { verb: "task.comment.add" },
+    });
+  });
 });
+
+// Every verb, driven the same way: a write the server did not perform must never
+// come back as ok, whether it throws or answers with a failure.
+const VERBS: Array<
+  [string, string, (t: ReturnType<typeof createAsanaTransport>) => Promise<{ ok: boolean }>]
+> = [
+  [
+    "taskCreate",
+    "create_tasks",
+    (t) => t.taskCreate({ boardOrProjectId: PROJECT, listOrSectionId: SECTION, name: "n" }),
+  ],
+  ["taskMove", "update_tasks", (t) => t.taskMove({ taskId: TASK, targetListOrSectionId: SECTION })],
+  [
+    "checklistCheck",
+    "update_tasks",
+    (t) =>
+      t.checklistCheck({
+        taskId: "p",
+        checklistId: "p",
+        itemId: TASK,
+        targetState: "complete",
+      }),
+  ],
+  ["taskClose", "update_tasks", (t) => t.taskClose({ taskId: TASK })],
+  [
+    "taskDueDateSet",
+    "update_tasks",
+    (t) => t.taskDueDateSet({ taskId: TASK, dueAt: "2027-01-20" }),
+  ],
+  ["taskAssigneeAdd", "update_tasks", (t) => t.taskAssigneeAdd({ taskId: TASK, userId: USER })],
+  ["taskCommentAdd", "add_comment", (t) => t.taskCommentAdd({ taskId: TASK, text: "hi" })],
+];
+
+describe.each(VERBS)("createAsanaTransport — %s failures", (_verb, tool, run) => {
+  it.each([
+    ["boom", "MCP_ERROR"],
+    ["Asana returned 404 not found", "NOT_FOUND"],
+    ["401 unauthorized", "AUTH_ERROR"],
+    ["429 rate limit", "RATE_LIMITED"],
+  ])("thrown %j → %s", async (message, code) => {
+    const { transport } = setup({ [tool]: new Error(message) }, CONFIG);
+    expect(await run(transport)).toEqual({ ok: false, code, details: { message } });
+  });
+
+  it("empty response → MCP_ERROR", async () => {
+    const { transport } = setup({ [tool]: {} }, CONFIG);
+    expect(await run(transport)).toMatchObject({ ok: false, code: "MCP_ERROR" });
+  });
+});
+
+describe.each(VERBS.filter(([, tool]) => tool === "update_tasks"))(
+  "createAsanaTransport — %s answers that are not a success",
+  (_verb, _tool, run) => {
+    it("failed[] → the server's error", async () => {
+      const { transport } = setup({ update_tasks: FORBIDDEN }, CONFIG);
+      expect(await run(transport)).toMatchObject({
+        ok: false,
+        code: "AUTH_ERROR",
+        details: { message: "You do not have access to this task." },
+      });
+    });
+
+    it("failed[] wins over data[] when only part of the update applied", async () => {
+      const partial = { ...(FORBIDDEN as object), data: [{ gid: TASK }] };
+      const { transport } = setup({ update_tasks: partial }, CONFIG);
+      expect(await run(transport)).toMatchObject({ ok: false, code: "AUTH_ERROR" });
+    });
+
+    it("nothing updated and nothing failed → MCP_ERROR", async () => {
+      const { transport } = setup({ update_tasks: NO_CHANGE }, CONFIG);
+      expect(await run(transport)).toMatchObject({ ok: false, code: "MCP_ERROR" });
+    });
+  },
+);

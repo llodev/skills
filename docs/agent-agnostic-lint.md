@@ -24,7 +24,6 @@ The patterns below are NOT treated as violations even when their substring would
 | -------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `claude-code`                                      | `compatibility.agents` array in SKILL.md frontmatter       | Metadata tag identifying agent support, not body prose                 |
 | `claude.ai` (any vendor product mention)           | Body content of pm-tasks-asana SKILL.md and references     | Vendor product name for the official Asana MCP server                  |
-| `claude-ai-asana-mcp`                              | Body content of pm-tasks-asana SKILL.md and references     | npm package name for the Asana MCP integration                         |
 | `MCP setup — Claude Code`                          | Section header in pm-tasks-trello/references/mcp-config.md | Multi-agent setup guide section listing CLI commands per agent product |
 | `Claude Code does NOT interpolate`                 | CLI behavior note in MCP-config docs                       | Concrete vendor-CLI behavior contributors must know                    |
 | `Claude Code marketplace`                          | pm-tasks-core/references/contract.md                       | Vendor product reference for the skillpm cascade                       |

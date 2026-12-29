@@ -4,15 +4,25 @@ Verb → MCP tool mapping for `@llodev/pm-tasks-asana`. All verbs return the cor
 
 ## Verb → MCP tool
 
-| Core verb           | Asana MCP tool (`mcp__claude_ai_Asana__*`)      | Notes                                                                                                                                                                |
-| ------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `task.create`       | `create_tasks`                                  | parent + subtasks; `memberships: [{ project, section }]` places card in the correct section at creation time.                                                        |
-| `task.move`         | `update_tasks`                                  | `memberships: [{ project: <projectGid>, section: <resolvedGid> }]`. See § `task.move` below for resolution rules. Idempotency: check current section before calling. |
-| `checklist.check`   | `update_tasks`                                  | `{ task: <subtaskGid>, completed: true }`. Subtask model emulates checklist items.                                                                                   |
-| `task.close`        | `update_tasks`                                  | `{ task: <parentGid>, completed: true }`. Visual section move is handled separately by `task.move(cardId, "done")` before calling `task.close`.                      |
-| `task.due-date.set` | `update_tasks`                                  | `{ task: <gid>, due_on: "YYYY-MM-DD" }`. Pass `null` to clear.                                                                                                       |
-| `task.assignee.add` | `update_tasks` + `update_tasks` (add_followers) | Primary assignee via `assignee` field; additional users become followers via `add_followers: [<gid>]`.                                                               |
-| `task.comment.add`  | `add_comment`                                   | Creates a comment story on the task. Apply attribution prefix per `config.locale` if `config.attribution` is enabled.                                                |
+| Core verb           | Asana MCP tool (`mcp__claude_ai_Asana__*`) | Notes                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `task.create`       | `create_tasks`                             | parent + subtasks; `project_id` + `section_id` place the card in the correct section at creation time.                                                                                                              |
+| `task.move`         | `update_tasks`                             | `add_projects: [{ project_id: <projectGid>, section_id: <resolvedGid> }]`; it moves a task already in the project. See § `task.move` below for resolution rules. Idempotency: check current section before calling. |
+| `checklist.check`   | `update_tasks`                             | `{ task: <subtaskGid>, completed: true }`. Subtask model emulates checklist items.                                                                                                                                  |
+| `task.close`        | `update_tasks`                             | `{ task: <parentGid>, completed: true }`. Visual section move is handled separately by `task.move(cardId, "done")` before calling `task.close`.                                                                     |
+| `task.due-date.set` | `update_tasks`                             | `{ task: <gid>, due_on: "YYYY-MM-DD" }`. Pass `null` to clear.                                                                                                                                                      |
+| `task.assignee.add` | `update_tasks`                             | Primary assignee via `assignee` field; additional users become followers via `add_followers: [<gid>]`.                                                                                                              |
+| `task.comment.add`  | `add_comment`                              | Creates a comment story on the task. Apply attribution prefix per `config.locale` if `config.attribution` is enabled.                                                                                               |
+
+## Batch calls: arguments and failures
+
+`create_tasks` and `update_tasks` take one argument, `tasks: [{ ... }]`, up to 50 items. The table above shows the fields of one item. Both answer `{ data: [...], failed: [...], summary }`:
+
+- **A rejected task does not raise an error.** It is in `failed[].errors[]`, as `{ error, message, suggestion }`. Read `failed` before reporting success.
+- **An unknown item key is dropped without a warning.** An update whose only field is unknown answers `Updated 0 of 1 tasks.` with `failed: []`: treat an empty `data` as a failure. A create still creates the task: with `memberships` instead of `project_id` and `section_id`, the task lands in no project.
+- **A move answers `data: [{}]`**, with no gid.
+
+`add_comment` and `get_task` take `task_id` and answer `{ data: {...} }`.
 
 ## `task.move` — resolution rules
 
@@ -24,6 +34,8 @@ Resolution order for `targetList`:
 2. If `targetList` is `"done"` → look up `defaults.doneSectionAlias` in `.asana.json`.
 3. If `targetList` is `"open"` → look up `defaults.openSectionAlias` in `.asana.json`.
 4. Otherwise → treat `targetList` as a raw Asana section GID and pass through directly.
+
+`add_projects` also needs the section's project: take it from the section's `projectAlias` in `.asana.json`. For a raw GID that is not in the config, the typed transport uses the task's only project and returns `INVALID_REQUEST` when the task is in none or in several.
 
 The resolved section GID MUST be in `autonomous.scope.sections` — otherwise the verb returns `{ ok: false, code: "OUT_OF_SCOPE" }`.
 
@@ -42,7 +54,7 @@ Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifec
 | `labels`          | enum / multi_enum custom-field option GIDs                                                                                                                                 | SKILL Phase 4/5 (`custom_fields`, config-aware) |
 | `priority`        | a custom field if one is configured; otherwise NOT_APPLICABLE (Asana has no native priority)                                                                               | SKILL Phase 4/5, if configured                  |
 
-**Start (move → WIP).** When moving a task to the WIP section, also stamp the start date: `update_tasks { task: <gid>, start_on: <today YYYY-MM-DD>, due_on: <current due_on> }`. The Asana MCP **requires `due_on` to be present in the same `update_tasks` call when setting `start_on`** — so read the task's current `due_on` first (`get_task`) and re-send it unchanged. Never send `start_on` alone (it clears/rejects). This is guidance, not a typed verb: the transport `taskMove` only changes `memberships` (section); the `start_on` stamp is a second, agent-issued `update_tasks` call in the Phase 5b WIP transition.
+**Start (move → WIP).** When moving a task to the WIP section, also stamp the start date: `update_tasks { tasks: [{ task: <gid>, start_on: <today YYYY-MM-DD>, due_on: <current due_on> }] }`. The Asana MCP **requires `due_on` to be present in the same `update_tasks` call when setting `start_on`** — so read the task's current `due_on` first (`get_task`) and re-send it unchanged. Never send `start_on` alone (it clears/rejects). This is guidance, not a typed verb: the transport `taskMove` only changes the section (`add_projects`); the `start_on` stamp is a second, agent-issued `update_tasks` call in the Phase 5b WIP transition.
 
 **Close (native de-para).** Set `completed: true` (via `task.close`). Asana stamps `completed_at` server-side automatically — that is the **actual** completion. Leave `due_on` untouched: it stays = the **plan**. This gives a planned-vs-actual comparison for free; **never overwrite `due_on` at close** on Asana (unlike Trello, which has no auto timestamp). `completed_at` is read-only from the adapter's perspective — the adapter never writes it.
 

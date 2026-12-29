@@ -22,7 +22,6 @@ const BANNED = [
 // of these allowlist patterns, the hit is suppressed.
 const ALLOWLIST = [
   /claude\.ai\b/i, // vendor product name (claude.ai Asana)
-  /claude-ai-asana-mcp/, // npm package for the Asana MCP server
   /\bclaude-code\b/, // compatibility-tag idiomatic spelling (lowercase, hyphenated)
   /MCP setup — Claude Code/, // section header listing MCP setup steps per agent
   /Claude Code does NOT interpolate/, // CLI behavior note in MCP config guide
