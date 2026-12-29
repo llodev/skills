@@ -18,7 +18,7 @@ description: >-
   Requires @llodev/pm-tasks-core installed.
 license: MIT
 metadata:
-  version: 1.4.0
+  version: 1.4.1
   tags:
     - agent-skill
     - jira
