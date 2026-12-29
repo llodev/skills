@@ -75,12 +75,12 @@ Accept, in order:
 
 ## Idempotency
 
-| Verb          | Idempotency rule                                                                                               |
-| ------------- | -------------------------------------------------------------------------------------------------------------- |
-| `task.create` | Before creating, search scope for task with matching `clientToken`. If found, return existing ref.             |
-| `task.move`   | Check current section before `update_tasks`. No-op if already in target.                                       |
-| `task.close`  | Natural — `completed: true` is a no-op if already completed.                                                   |
-| others        | Natural or `clientToken`-based; see [`crud-vocabulary.md`](../../pm-tasks-core/references/crud-vocabulary.md). |
+| Verb          | Idempotency rule                                                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `task.create` | The description starts with `[ct:<clientToken>]`. Before creating, search the project for it. If found, return the existing ref. |
+| `task.move`   | Check current section before `update_tasks`. No-op if already in target.                                                         |
+| `task.close`  | Natural — `completed: true` is a no-op if already completed.                                                                     |
+| others        | Natural or `clientToken`-based; see [`crud-vocabulary.md`](../../pm-tasks-core/references/crud-vocabulary.md).                   |
 
 ## Result envelope — Asana-specific `details`
 

@@ -41,15 +41,16 @@ Turns the generic card built by `pm-tasks-core` into Asana tasks, as paste-ready
 
 ## Routing
 
-Pick one mode, then read its files completely before the first write. Load nothing else.
+Pick one mode and read its files completely before the first write.
 
-| Mode           | Trigger                                                                                  | Path                 | MANDATORY read                                                                                                                                                                                                               | Do NOT load                                     |
-| -------------- | ---------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Paste-only     | "format as Asana task", no publish intent                                                | Phase 4, then output | core [`generic-card.md`](../pm-tasks-core/references/generic-card.md)                                                                                                                                                        | `operations.md`, `mcp-setup.md`                 |
-| MCP publish    | "publish to Asana", "create on Asana", `--publish-asana`                                 | Phase 4 → 5          | core [`generic-card.md`](../pm-tasks-core/references/generic-card.md), [`anti-patterns/asana.md`](anti-patterns/asana.md)                                                                                                    | core `autonomous-mode.md`                       |
-| Autonomous     | `[autonomous]` or `--auto` in the prompt, or `LLODEV_PM_TASKS_AUTONOMOUS=1`              | Phase 4 → 5b         | the MCP publish files, [`operations.md`](references/operations.md), core [`autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md) and [`audit-log-format.md`](../pm-tasks-core/references/audit-log-format.md) | `mcp-setup.md`                                  |
-| CRUD           | "check subtask N", "close task Y", "assign Alice to Z", "move X to done", "comment on X" | Phase 6              | [`operations.md`](references/operations.md)                                                                                                                                                                                  | core `generic-card.md`: nothing to extract      |
-| Plan-execution | plan path (`docs/plans/*.md`), `--plan-exec`, or a plan reference plus `.asana.json`     | Phase 7              | core [`plan-execution.md`](../pm-tasks-core/references/plan-execution.md), [`operations.md`](references/operations.md)                                                                                                       | core `generic-card.md`, until a task is missing |
+| Mode           | Trigger                                                                                                   | Path                               | MANDATORY read                                                                                                                                  | Do NOT load                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Paste-only     | "format as Asana task", no publish intent                                                                 | Phases 1–3 (core) → 4, then output | core [`contract.md`](../pm-tasks-core/references/contract.md) (Phases 1–3) and [`generic-card.md`](../pm-tasks-core/references/generic-card.md) | `operations.md`, `mcp-setup.md`                           |
+| MCP publish    | "publish to Asana", "create on Asana", `--publish-asana`                                                  | Phases 1–3 (core) → 4 → 5          | the paste-only files and [`anti-patterns/asana.md`](anti-patterns/asana.md)                                                                     | core `plan-execution.md`                                  |
+| CRUD           | "check subtask N", "close task Y", "assign Alice to Z", "move X to done", "comment on X"                  | Phase 6                            | [`operations.md`](references/operations.md)                                                                                                     | core `contract.md`, `generic-card.md`: nothing to extract |
+| Plan-execution | plan path (`docs/plans/*.md`) for work in progress, `--plan-exec`, or a plan reference plus `.asana.json` | Phase 7                            | core [`plan-execution.md`](../pm-tasks-core/references/plan-execution.md) and [`operations.md`](references/operations.md)                       | core `generic-card.md`, until a task is missing           |
+
+**Autonomous is a modifier, not a fifth mode.** With `[autonomous]` or `--auto` in the prompt, or `LLODEV_PM_TASKS_AUTONOMOUS=1`, keep the mode above, apply Phase 5b, and also read core [`autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md) and [`audit-log-format.md`](../pm-tasks-core/references/audit-log-format.md). Without one of those signals every write needs a yes from the user, CRUD included. Never infer it.
 
 Two conditional files: [`mcp-setup.md`](references/mcp-setup.md) only when no Asana MCP tool is available, and core [`attribution.md`](../pm-tasks-core/references/attribution.md) only when `config.attribution.enabled` is `true`.
 
@@ -68,7 +69,7 @@ Where Asana differs from what the card, or another tracker, suggests:
 - **Parent or leaf?** It decides where effort, dates and domain fields go. A field with `rollsUpFromSubtasks: true` belongs on leaves only; on a parent that has subtasks, Asana already shows the sum, and a value of its own counts twice.
 - **What does this subtask touch?** Fill its fields from its own work, not from the parent's. A blank domain field hides it from every filtered view.
 - **Is this date a plan or a fact?** `due_on` is the plan. Asana records the fact in `completed_at`. Overwriting `due_on` at close erases the comparison.
-- **Would running this twice create it twice?** Asana does not deduplicate. Look for the `clientToken` in scope before `task.create`.
+- **Would running this twice create it twice?** Asana does not deduplicate. When the caller gives a `clientToken`, search the project for `[ct:<token>]` in the description before `task.create`, and start the new description with it.
 - **Could someone act on the task without the plan?** If not, the description is missing the goal or the done criteria.
 
 ## Phase 4 — Asana formatting
@@ -82,6 +83,7 @@ Where Asana differs from what the card, or another tracker, suggests:
 | Labels                             | custom field options, resolved through `.asana.json` `customFields[]`                                                      |
 | Effort                             | number field, converted to its `unit`: 12 h into a `minutes` field is `720`. Leaves only when `rollsUpFromSubtasks` is set |
 | Due date                           | `due_on`, `YYYY-MM-DD`                                                                                                     |
+| Timeline estimate                  | a table in the description. It is prose, so it may show the parent's total                                                 |
 | Assignee                           | GID from `.asana.json` `members[]`, or `me`                                                                                |
 
 ### `html_notes` is strict XML
@@ -149,7 +151,16 @@ The batch tools do not raise an error for a rejected task, so a call that "worke
 
 ## Phase 5b — Autonomous
 
-Skip step 3 (the preview). The verb must be in `autonomous.allow`, and the target GIDs in `autonomous.scope.projects` and `autonomous.scope.sections`; otherwise return `FORBIDDEN_VERB` or `OUT_OF_SCOPE` and write nothing. `task.create` covers the fields set at creation; later custom-field edits are out of scope.
+Skip step 3 (the preview). Before the first write, check the config; on a failed check, write nothing and return the code:
+
+| Check                                                                              | Code when it fails    |
+| ---------------------------------------------------------------------------------- | --------------------- |
+| `autonomous` exists and `autonomous.enabled` is `true`                             | `INVALID_CONFIG`      |
+| the verb is not banned by core, such as `task.delete` or `task.rename`             | `FORBIDDEN_VERB`      |
+| the verb is in `autonomous.allow`                                                  | `ALLOWLIST_VIOLATION` |
+| the target GIDs are in `autonomous.scope.projects` and `autonomous.scope.sections` | `OUT_OF_SCOPE`        |
+
+`init` writes `enabled: false` and an `allow` without `task.move`, so the moves below stay blocked until the user adds it. Tell them; never edit `autonomous` yourself. `task.create` covers the fields set at creation; later custom-field edits are out of scope.
 
 In a multi-task loop, mirror each transition **when it happens**, never in a batch at the end:
 
@@ -165,6 +176,8 @@ In a multi-task loop, mirror each transition **when it happens**, never in a bat
 To audit what an agent did, read `get_task_stories`; `get_task` returns comments only.
 
 ## Phase 6 — CRUD on existing tasks
+
+State the task, by name and link, and the change in one line, and wait for a yes (autonomous: Phase 5b instead). Skip the write when the task is already in the requested state.
 
 Resolve `<task-ref>` from a permalink (the last number in `…/project/<project>/task/<task>` or in the older `…/0/<project>/<task>`), a bare GID, or a `taskAliases` entry. A name that matches several tasks is `REF_NOT_RESOLVED`: list the candidates and ask.
 
@@ -182,7 +195,7 @@ Resolve `<task-ref>` from a permalink (the last number in `…/project/<project>
 
 ## Phase 7 — Plan-execution
 
-Load `.asana.json` with `requireConfig`, run `discoverPlanTasks`, and return `{ found, missing, ambiguous }`. The **calling agent** decides what to do with each bucket and owns the task loop; this skill only runs the verbs it asks for.
+Match the plan's H3 headings against the open tasks in scope (`get_tasks`), by exact and case-sensitive name, and return `{ found, missing, ambiguous }`. Code can use `requireConfig` and `discoverPlanTasks` from `@llodev/pm-tasks-core/plan-execution`; without code, apply the same rule by reading. The **calling agent** decides what to do with each bucket and owns the task loop; this skill only runs the verbs it asks for.
 
 ## NEVER
 
