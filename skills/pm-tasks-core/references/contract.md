@@ -131,7 +131,7 @@ Failures:
 { "ok": false, "code": "<CODE>", "verb": "<verb>", "message": "<human>", "details": {} }
 ```
 
-Stable error codes: `FORBIDDEN_VERB`, `OUT_OF_SCOPE`, `ALLOWLIST_VIOLATION`, `RATE_LIMITED`, `REF_NOT_RESOLVED`, `MCP_ERROR`, `INVALID_CONFIG`, `NOT_FOUND`, `INVALID_REQUEST`, `NOT_APPLICABLE`, `AUTH_ERROR`, `ALREADY_IN_STATE`, `UNSUPPORTED_VERB`.
+Stable error codes: `FORBIDDEN_VERB`, `OUT_OF_SCOPE`, `ALLOWLIST_VIOLATION`, `RATE_LIMITED`, `REF_NOT_RESOLVED`, `MCP_ERROR`, `INVALID_CONFIG`.
 
 ## Standalone fallback
 

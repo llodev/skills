@@ -15,4 +15,4 @@ With `LLODEV_PM_TASKS_AUTONOMOUS=1`, or `createCoreRuntime({ autonomous: true })
 
 Without the variable nothing changes. `scope` and `rateLimit` are still checked by the agent only, and the docs now say so.
 
-`TransportErrorCode` has two new members, `INVALID_CONFIG` and `ALLOWLIST_VIOLATION`. The references also name probes that exist in the current Asana and Linear servers, list every stable error code, and no longer point at a `references/format.md` that most adapters do not have.
+`TransportErrorCode` has two new members, `INVALID_CONFIG` and `ALLOWLIST_VIOLATION`. The references also name probes that exist in the current Asana and Linear servers and no longer point at a `references/format.md` that most adapters do not have.
