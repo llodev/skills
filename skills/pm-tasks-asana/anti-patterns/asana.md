@@ -22,7 +22,7 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Asana. Authoritative formatting +
 
 **NEVER** put **Out of scope** or **Next step** into published Asana descriptions. **Why:** deferred work stays in the plan file, not in the task body.
 
-**NEVER** call `create_tasks` before the user confirms the Phase 5 preview. **Why:** creates real workspace objects without approval.
+**NEVER** call `create_tasks` before the user confirms the Phase 5 preview, unless autonomous mode is active and its checks passed. **Why:** creates real workspace objects without approval.
 
 **NEVER** put unescaped plan text in `html_notes`, or tags such as `<p>`, `<br>` and `<th>`. **Why:** it is strict XML with a closed tag list; one `Promise<T>` or `R&D` rejects the whole task.
 
@@ -75,14 +75,7 @@ The timeline table in the parent's **description** still shows the total. That i
 
 ## Subtasks do NOT inherit custom fields automatically
 
-Asana itself does not propagate `custom_fields` from a parent task to its subtasks at create time, regardless of project-level defaults. The adapter MUST replicate the parent's selected `inheritParentFields` (declared in `.asana.json` under `subtaskDefaults`) when creating each subtask:
-
-```javascript
-await createSubtasks({
-  parent: parentGid,
-  custom_fields: pick(parent.custom_fields, config.subtaskDefaults.inheritParentFields),
-});
-```
+Asana itself does not propagate `custom_fields` from a parent task to its subtasks at create time, regardless of project-level defaults. The adapter MUST replicate the parent's selected `inheritParentFields` (declared in `.asana.json` under `subtaskDefaults`) when creating each subtask: copy those values into the `custom_fields` string of each subtask item in `create_tasks`.
 
 Failing to do this leaves subtasks with empty custom fields even when the parent had them set.
 

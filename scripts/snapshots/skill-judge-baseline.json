@@ -1,9 +1,9 @@
 {
   "skills/pm-tasks-asana/SKILL.md": {
-    "score": 87,
-    "version": "1.11.0",
-    "capturedAt": "2026-08-21",
-    "notes": "v1.11.0 (roll-up duration leaf-only): added the `rollsUpFromSubtasks` mapping bullet to Phase 4 plus two clauses in the Phase 5 publish sequence. Re-scored 85 this round — Δ -2 vs 87, inside the [-2, +2] noise band, so treated as rubric variance rather than regression: the SKILL.md delta is purely additive, and the added content (a silent double-count guarded by an exact `num_subtasks` predicate) is expert-grade. Baseline held at 87 and re-affirmed rather than ratcheted DOWN to 85, which would lower the bar for a file that gained content. Re-affirmed on this branch because SKIP_SKILL_JUDGE_GATE is a local-only escape hatch — CI runs pre-release-check.sh without it, so the gate is satisfied only by touching this file."
+    "score": 88,
+    "version": "1.12.1",
+    "capturedAt": "2026-12-29",
+    "notes": "v1.12.1: independent opus evaluator, 106/120 = 88%. The previous 87 (v1.11.0) had been held through a re-score of 85; the v1.12.1 text before the rewrite scored 80 with another evaluator. The rewrite added mode routing with load and do-not-load lists, the strict-XML rules for `html_notes`, a failure table and the autonomous preconditions, and scored 85, then 88 after the evaluator's findings were fixed. Wording corrections from the last evaluation were made after the score and were not scored again."
   },
   "skills/pm-tasks-bitrix24/SKILL.md": {
     "score": 29,
