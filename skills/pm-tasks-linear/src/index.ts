@@ -8,3 +8,4 @@ export type {
 } from "./transport-linear.js";
 export { createAdapter } from "./adapter.js";
 export type { CreateAdapterOptions } from "./adapter.js";
+export { runInit } from "./init-flow.js";

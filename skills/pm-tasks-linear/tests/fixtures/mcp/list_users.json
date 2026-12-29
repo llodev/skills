@@ -1,0 +1,14 @@
+{
+  "page": {
+    "offset": 0,
+    "count": 1,
+    "hasMore": false,
+    "nextOffset": 1
+  },
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "name": "Sample User"
+    }
+  ]
+}

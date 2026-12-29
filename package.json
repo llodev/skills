@@ -75,7 +75,7 @@
     {
       "name": "@llodev/pm-tasks-linear (tarball)",
       "path": "skills/pm-tasks-linear/dist/**/*.js",
-      "limit": "13 kB"
+      "limit": "14 kB"
     },
     {
       "name": "@llodev/pm-tasks-clickup (tarball)",

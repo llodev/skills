@@ -1,0 +1,21 @@
+{
+  "entities": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "type": "Issue",
+      "url": "https://linear.app/example/issue/ENG-5/sample-issue",
+      "identifier": "ENG-5",
+      "assignee": {
+        "id": "00000000-0000-4000-8000-000000000201",
+        "name": "Sample User"
+      },
+      "labels": [
+        {
+          "id": "00000000-0000-4000-8000-000000000401",
+          "name": "est:3"
+        }
+      ],
+      "entityName": "Issue"
+    }
+  ]
+}

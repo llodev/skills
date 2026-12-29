@@ -1,0 +1,29 @@
+{
+  "totalCount": 2,
+  "page": {
+    "offset": 0,
+    "count": 2,
+    "hasMore": false
+  },
+  "labels": [
+    {
+      "id": "00000000-0000-4000-8000-000000000402",
+      "name": "Bug",
+      "lastAppliedAt": "2026-12-29T19:15:40.573Z",
+      "color": "#EB5757",
+      "isGroup": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000401",
+      "name": "est:3",
+      "lastAppliedAt": "2026-12-29T19:15:54.137Z",
+      "color": "#4EA7FC",
+      "team": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Sample Team",
+        "key": "ENG"
+      },
+      "isGroup": false
+    }
+  ]
+}
