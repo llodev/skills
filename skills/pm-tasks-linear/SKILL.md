@@ -14,7 +14,7 @@ description: >-
   task.sprint.set. Requires @llodev/pm-tasks-core.
 license: MIT
 metadata:
-  version: 1.3.0
+  version: 1.4.0
   tags:
     - agent-skill
     - linear
