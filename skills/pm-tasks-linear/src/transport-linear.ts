@@ -138,7 +138,7 @@ function classifyError(e: unknown): { code: TransportErrorCode; details: Record<
     return { code: "NOT_FOUND", details };
   }
   if (msg.includes("estimates turned off")) return { code: "NOT_APPLICABLE", details };
-  if (msg.includes("invalid arguments") || /has no active ".*" status/.test(msg)) {
+  if (msg.includes("invalid arguments") || msg.includes("has no active")) {
     return { code: "INVALID_REQUEST", details };
   }
   if (/\b40[13]\b/.test(msg) || msg.includes("unauthorized") || msg.includes("forbidden")) {
