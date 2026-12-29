@@ -18,6 +18,7 @@ import {
   type ValidationResult,
 } from "@llodev/pm-tasks-core/init-lib";
 import type { McpCaller } from "./transport-linear.js";
+import { listAll } from "./list-all.js";
 
 // dist/init-flow.js → package root is one level up.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,7 +72,7 @@ export interface LinearTeamSettings {
 export interface LinearInitApi {
   getTeams(): Promise<LinearTeam[]>;
   getStates(teamId: string): Promise<LinearState[]>;
-  getLabels(): Promise<LinearLabel[]>;
+  getLabels(teamId: string): Promise<LinearLabel[]>;
   getUsers(): Promise<LinearMember[]>;
   getTeamSettings(teamId: string): Promise<LinearTeamSettings>;
   getCycles(teamId: string): Promise<unknown[]>;
@@ -135,57 +136,64 @@ const STRATEGY_CHOICES: Choice<string>[] = [
 // ---------------------------------------------------------------------------
 
 function createMcpApi(mcp: McpCaller): LinearInitApi {
+  async function readTeam(teamId: string, field: string): Promise<unknown> {
+    const res = await mcp("RetrieveEntities", {
+      entities: [{ type: "Team", id: teamId }],
+      selectByType: { Team: { [field]: true } },
+    });
+    const team: unknown =
+      isRecord(res) && Array.isArray(res["entities"]) ? res["entities"][0] : undefined;
+    if (!isRecord(team)) {
+      throw new Error("Linear MCP returned unexpected response shape for RetrieveEntities");
+    }
+    return team[field];
+  }
+
+  const idAndName = (n: Record<string, unknown>) => ({
+    id: String(n["id"] ?? ""),
+    name: String(n["name"] ?? ""),
+  });
+
   return {
-    getTeams: async () => {
-      const res = await mcp("list_teams", {});
-      return extractNodes(res).map((n) => ({
-        id: String(n["id"] ?? ""),
+    getTeams: async () =>
+      (await listAll(mcp, "ListTeams", "teams")).map((n) => ({
+        ...idAndName(n),
         key: String(n["key"] ?? ""),
-        name: String(n["name"] ?? ""),
-      }));
-    },
+      })),
     getStates: async (teamId: string) => {
-      const res = await mcp("list_issue_statuses", { team: teamId });
-      return extractNodes(res).map((n) => ({
-        id: String(n["id"] ?? ""),
-        name: String(n["name"] ?? ""),
-        type: String(n["type"] ?? ""),
-      }));
+      const states = await readTeam(teamId, "issueStates");
+      return (Array.isArray(states) ? states : [])
+        .filter(isRecord)
+        .map((n) => ({ ...idAndName(n), type: String(n["stateType"] ?? "") }));
     },
-    getLabels: async () => {
-      const res = await mcp("list_issue_labels", {});
-      return extractNodes(res).map((n) => ({
-        id: String(n["id"] ?? ""),
-        name: String(n["name"] ?? ""),
-      }));
-    },
-    getUsers: async () => {
-      const res = await mcp("list_users", {});
-      return extractNodes(res).map((n) => ({
-        id: String(n["id"] ?? ""),
-        name: String(n["name"] ?? ""),
+    getLabels: async (teamId: string) =>
+      (
+        await listAll(mcp, "ListIssueLabels", "labels", {
+          view: { type: "Team", team: { id: teamId } },
+        })
+      ).map(idAndName),
+    getUsers: async () =>
+      (
+        await listAll(mcp, "ListUsers", "users", { select: { id: true, name: true, email: true } })
+      ).map((n) => ({
+        ...idAndName(n),
         email: typeof n["email"] === "string" ? n["email"] : undefined,
-      }));
-    },
+      })),
+    // The MCP does not say whether a team uses cycles; runInit then looks for any cycle.
     getTeamSettings: async (teamId: string) => {
-      const res = await mcp("get_team", { query: teamId });
-      const obj = isRecord(res) ? res : {};
+      const scale = await readTeam(teamId, "estimateScale");
+      const type = isRecord(scale) ? String(scale["type"] ?? "Not in use") : "Not in use";
       return {
-        cyclesEnabled: Boolean(obj["cyclesEnabled"] ?? false),
-        issueEstimationType: String(obj["issueEstimationType"] ?? "notUsed"),
+        cyclesEnabled: false,
+        issueEstimationType: type === "Not in use" ? "notUsed" : type,
       };
     },
-    getCycles: async (teamId: string) => {
-      const res = await mcp("list_cycles", { teamId });
-      return extractNodes(res);
-    },
-    getProjects: async (teamId: string) => {
-      const res = await mcp("list_projects", { team: teamId });
-      return extractNodes(res).map((n) => ({
-        id: String(n["id"] ?? ""),
-        name: String(n["name"] ?? ""),
-      }));
-    },
+    getCycles: async (teamId: string) =>
+      listAll(mcp, "ListCycles", "cycles", { team: { id: teamId } }),
+    getProjects: async (teamId: string) =>
+      (await listAll(mcp, "ListProjects", "projects", { view: { type: "Team", teamId } })).map(
+        idAndName,
+      ),
   };
 }
 
@@ -316,14 +324,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function extractNodes(res: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(res)) return res.filter(isRecord);
-  if (isRecord(res) && Array.isArray(res["nodes"])) {
-    return (res["nodes"] as unknown[]).filter(isRecord);
-  }
-  return [];
-}
-
 /** Strip surrounding quotes from an env value (defense against dotenv quoting). */
 export function stripEnvQuotes(value: string): string {
   return value.replace(/^(['"])(.*)\1$/, "$2");
@@ -355,7 +355,7 @@ export async function runInit(deps: InitDeps = {}): Promise<Record<string, unkno
     } else {
       printInstructions([
         "pm-tasks-linear init requires Linear credentials.",
-        "Either connect the Linear MCP server in your Claude Code session,",
+        "Either connect the Linear MCP server in your agent,",
         "or set LINEAR_API_KEY environment variable for standalone GraphQL discovery.",
         "Linear MCP: https://linear.app/docs/mcp",
       ]);
@@ -404,7 +404,7 @@ export async function runInit(deps: InitDeps = {}): Promise<Record<string, unkno
   // -------------------------------------------------------------------------
   const [states, labels, users, teamSettings] = await Promise.all([
     api.getStates(team.id),
-    api.getLabels(),
+    api.getLabels(team.id),
     api.getUsers(),
     api.getTeamSettings(team.id),
   ]);
@@ -505,7 +505,6 @@ export async function runInit(deps: InitDeps = {}): Promise<Record<string, unkno
         ...(scopeProjects.length > 0 ? { projects: scopeProjects } : {}),
       },
       rateLimit: { writesPerMinute: 30, commentsPerMinute: 10 },
-      auditLog: "./logs/linear/audit.log",
     };
   }
 

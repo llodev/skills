@@ -27,7 +27,7 @@ Linear uses the **Linear MCP** over Streamable-HTTP at `https://mcp.linear.app/m
 
 For any MCP-capable agent (Claude Code, Cursor, Codex, Windsurf, Cline, Roo Code):
 
-- **Claude Code**: `claude mcp add linear -s project -- npx -y @linear/mcp-server` (or follow [Linear's MCP setup guide](https://linear.app/docs/mcp)), then approve the OAuth flow in your browser.
+- **Claude Code**: `claude mcp add --transport http linear https://mcp.linear.app/mcp`, then `/mcp` to sign in (see also [Linear's MCP setup guide](https://linear.app/docs/mcp)).
 - **Cursor / Windsurf / Cline / Roo Code**: add an MCP entry in that agent's settings pointing at `https://mcp.linear.app/mcp`.
 - **Codex**: add an `[mcp_servers.linear]` entry in `~/.codex/config.toml`.
 
@@ -35,34 +35,18 @@ In Claude Code, verify with `claude mcp list` — `linear` should appear as auth
 
 ## Setup the config
 
-The `init` script enumerates your Linear team, states, labels, members, and estimation settings, then writes a `.linear.json`. Run it from within an agent session that already has the Linear MCP connected, or standalone with a Linear API key.
-
-**MCP-driven (recommended):**
-
-```bash
-npx @llodev/pm-tasks-linear init
-```
-
-Walk through the prompts. The script uses the Linear MCP to discover your team metadata — no credentials needed.
-
-**GraphQL standalone (no MCP):**
-
-Create a personal API key at [linear.app/settings/api](https://linear.app/settings/api), then:
+`init` reads your Linear team, states, labels, members and estimation settings, and writes `.linear.json`. Create a personal API key at [linear.app/settings/api](https://linear.app/settings/api), then:
 
 ```bash
 export LINEAR_API_KEY=lin_api_...
 npx @llodev/pm-tasks-linear init
 ```
 
-Pick where the config should live:
+The key is used only for this read and is never written to the file.
 
-- **local** → `./.linear.json` (recommended for project-scoped configs, can be committed).
-- **global** → platform default:
-  - macOS / Linux (XDG): `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json`, falling back to `~/.config/llodev/pm-tasks/linear.json`.
-  - Windows: `%APPDATA%\llodev\pm-tasks\linear.json`.
-  - Override with `LLODEV_PM_TASKS_CONFIG_HOME=/your/path`.
+**Without a key:** ask your agent, with the Linear MCP connected, to create `.linear.json` for your team. From code, `runInit({ mcp, locale, pick, yesNo })` does the same through the MCP; the last three answer the prompts, which otherwise go to the terminal.
 
-The init prompt prints the absolute path it will write to.
+The file goes to `./.linear.json`; use `--output <path>` for another place. The skill also reads the global config: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` or `~/.config/llodev/pm-tasks/linear.json` on macOS and Linux, `%APPDATA%\llodev\pm-tasks\linear.json` on Windows. `LLODEV_PM_TASKS_CONFIG_HOME` changes that folder.
 
 Run workspace health checks anytime with:
 
@@ -87,17 +71,17 @@ npx @llodev/pm-tasks-linear init --doctor
 
 ## Linear-specific notes
 
-**Sub-issues as checklists:** Linear has no native checklist. Checklist items from the generic card become **sub-issues** (`save_issue { parentId }`). `checklist.check` moves the sub-issue to a completed-type state — it does not edit description text.
+**Sub-issues as checklists:** Linear has no native checklist. Checklist items from the generic card become **sub-issues** (`CreateIssue` + `parent`). `checklist.check` moves the sub-issue to a completed-type state — it does not edit description text.
 
-**States by type:** The adapter resolves states by type string (`unstarted`, `started`, `completed`, `canceled`) — never by name. State names are locale-dependent and team-customizable.
+**States by type:** The adapter resolves states by type string (`unstarted`, `started`, `completed`, `canceled`), because teams rename and translate state names. A name works only when you type it exactly as the team has it.
 
 **Single assignee:** Linear supports one assignee per issue. `task.assignee.add` is a set operation — it replaces the current assignee.
 
-**Label replace-set:** Any label write overwrites the full label array. The adapter always reads current labels before writing (read-modify-write). Never write labels without reading first.
+**Labels are operations:** Updates add and remove labels by id, so labels that the adapter does not name stay on the issue. Only `est:<slug>` labels are replaced.
 
 **Cycles = sprints:** `task.sprint.set` assigns an issue to a Linear cycle. Cycles are team-gated — enable them in team Settings before use. Returns `NOT_APPLICABLE` when cycles are disabled.
 
-**save_issue upsert:** When `id` is absent, `save_issue` **creates** a new issue. Always pass `id` on updates — omitting it silently creates a duplicate.
+**Keys and UUIDs:** `ENG-42` and issue URLs work as references. The adapter resolves them to the UUID that Linear requires for writes.
 
 **Lifecycle fidelity:** `task.create` writes the plan due-date to `dueDate`. Start (`startedAt`) and close (`completedAt`) are auto-stamped natively by the existing `task.move` / `task.close` calls — no extra calls needed — and `dueDate` (the plan) is **never overwritten**. See [`references/operations.md`](./references/operations.md) § Temporal handling and [`pm-tasks-core`'s lifecycle-fidelity reference](../pm-tasks-core/references/lifecycle-fidelity.md).
 

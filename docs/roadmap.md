@@ -4,7 +4,7 @@ Date: 2026-11-20. Baseline: `main` at core v1.17.0 / asana v1.12.0 / trello v1.1
 
 Sections §1–§8 cover the `pm-tasks-*` family. The repo is multi-family — families beyond `pm-tasks-*` are tracked in **§9** (`django-*`, `ts-ddd-*`, `tests-*`, `study-*`, `bi-*`, `arc-*`, `ui-*`).
 
-**Proposed P0:** transport conformance across jira / linear (§3). The first live dogfood of Trello found a response-shape bug that 569 green unit tests had missed, because every transport is tested against mocks its own author wrote. Trello and asana are fixed; jira and linear still carry the untested assumption. Not yet committed — see §3 for the case and the alternative.
+**Proposed P0:** transport conformance for jira (§3). The first live dogfood of Trello found a response-shape bug that 569 green unit tests had missed, because every transport is tested against mocks its own author wrote. Trello, asana and linear are fixed; jira still carries the untested assumption. Not yet committed — see §3 for the case and the alternative.
 
 > [!NOTE]
 > When an item ships, **remove it** from this doc — don't strikethrough. Old context lives in `CHANGELOG.md` + git log.
@@ -31,11 +31,11 @@ The last wave of releases. Full history lives in each package's `CHANGELOG.md`; 
 
 ### 2.1 Correctness & conformance
 
-| #   | Gap                                                                  | Why                                                                                                                                                                                                                                                                                                                         | Effort |
-| --- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| C1  | **Live-MCP response-shape conformance** for jira / linear transports | Trello (v1.10.1) proved the bug class: hand-authored stubs encode the shape the author _assumed_, so the test suite validates the mock rather than the server. Failure mode is silent and destructive — a write succeeds, the transport reports `ok: false`, orphans remain.                                                | M      |
-| C2  | **`autonomous.allow` is not enforced by any shipped code**           | `init` writes the allowlist and the doctor validates its shape (`allow ⊆ manifest.verbs`), but `skills/pm-tasks-core/src/runtime/` never reads it. Autonomous-mode safety is agent-honor-system only, and the headless `/adapter` path bypasses it entirely. ClickUp v1.0.0 has the same gap for `allow` and `scope.lists`. | S–M    |
-| C3  | **Live smoke per adapter** in CI or as a documented manual gate      | The canary E2E covers publish/install, not the MCP contract. A per-adapter smoke against a real workspace is what would have caught C1 pre-merge.                                                                                                                                                                           | M      |
+| #   | Gap                                                             | Why                                                                                                                                                                                                                                                                                                                         | Effort |
+| --- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| C1  | **Live-MCP response-shape conformance** for the jira transport  | Trello (v1.10.1) proved the bug class: hand-authored stubs encode the shape the author _assumed_, so the test suite validates the mock rather than the server. Failure mode is silent and destructive — a write succeeds, the transport reports `ok: false`, orphans remain.                                                | M      |
+| C2  | **`autonomous.allow` is not enforced by any shipped code**      | `init` writes the allowlist and the doctor validates its shape (`allow ⊆ manifest.verbs`), but `skills/pm-tasks-core/src/runtime/` never reads it. Autonomous-mode safety is agent-honor-system only, and the headless `/adapter` path bypasses it entirely. ClickUp v1.0.0 has the same gap for `allow` and `scope.lists`. | S–M    |
+| C3  | **Live smoke per adapter** in CI or as a documented manual gate | The canary E2E covers publish/install, not the MCP contract. A per-adapter smoke against a real workspace is what would have caught C1 pre-merge.                                                                                                                                                                           | M      |
 
 ### 2.2 Tests & quality
 
@@ -70,7 +70,7 @@ The last wave of releases. Full history lives in each package's `CHANGELOG.md`; 
 
 The previous P0 was "stabilize and dogfood the 5 released adapters." That ran, and it paid: the first live dogfood of a Trello batch publish surfaced **v1.10.1** — a transport that reported `failed` on writes that had already landed, leaving orphan cards, comments, and checklists on the board with an audit trail claiming `ok: false`. 569 unit tests were green throughout, because the stubs were hand-written to the shape the author assumed rather than the shape the server returns.
 
-That makes the follow-on priority concrete rather than speculative. **Asana, Jira, and Linear shipped the identical pattern without a live run.** Asana was then run live and every verb was broken (v1.12.1). In Jira and Linear the same class of defect is more likely present than not, and it is the worst kind: silent, data-affecting, and invisible to the test suite.
+That makes the follow-on priority concrete rather than speculative. **Asana, Jira, and Linear shipped the identical pattern without a live run.** Asana was then run live and every verb was broken (v1.12.1). So was every verb of Linear, whose server had replaced all the tools the adapter called (v1.4.0). In Jira the same class of defect is more likely present than not, and it is the worst kind: silent, data-affecting, and invisible to the test suite.
 
 **Proposed scope (C1 + C2 + C3):**
 
@@ -79,14 +79,14 @@ Conformance has two independent halves, and the coverage today is uneven on both
 | Adapter     | Request params guarded (mock rejects unknown keys) | Response shape captured from a live run |
 | ----------- | -------------------------------------------------- | --------------------------------------- |
 | **jira**    | ✅ `CREATE_JIRA_ISSUE_ALLOWED_KEYS`                | ❌                                      |
-| **linear**  | ✅ `SAVE_ISSUE_ALLOWED_KEYS`                       | ❌                                      |
+| **linear**  | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.4.0)                             |
 | **trello**  | ❌                                                 | ✅ (v1.10.1)                            |
 | **asana**   | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.12.1)                            |
 | **clickup** | ✅ `tests/fixtures/mcp/_tool-keys.json`            | ✅ (v1.0.0)                             |
 
-Request guards matter because a wrong key is either fatal (`additionalProperties: false`) or dropped without a warning (Asana, inside `tasks[]`). Response fixtures matter because that is exactly what bit Trello. Only clickup and asana have both. The first live run of asana (v1.12.1) found all seven verbs broken: wrong argument names, a wrong response shape, and rejections in `failed[]` reported as success.
+Request guards matter because a wrong key is either fatal (`additionalProperties: false`) or dropped without a warning (Asana, inside `tasks[]`). Response fixtures matter because that is exactly what bit Trello. Only clickup, asana and linear have both. The first live run of asana (v1.12.1) found all seven verbs broken: wrong argument names, a wrong response shape, and rejections in `failed[]` reported as success.
 
-1. **Capture** verbatim response shapes from each live MCP (jira, linear) for every write verb the adapter maps.
+1. **Capture** verbatim response shapes from the live jira MCP for every write verb the adapter maps.
 2. **Replace** hand-authored stubs with the captured fixtures, and add the allowed-key request guard to trello so every adapter covers both halves.
 3. **Unwrap** any envelope the live server actually returns, accepting a bare resource too, so a caller that unwraps on its own keeps working (the Trello v1.10.1 shape).
 4. **Enforce `autonomous.allow` in the core runtime** (C2) so the documented safety contract holds on the headless path, not just in agent narration.
@@ -163,13 +163,13 @@ Heavy items that only make sense once ≥4 mature adapters exist. Holding pen.
 
 ## 8. Risks
 
-| Risk                                                                                      | Status          | Mitigation                                                                                                                                                                                |
-| ----------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A transport's mock encodes the shape the author assumed, not the one the server sends** | ⚠️ materialized | Hit Trello (v1.10.1) for real. Then hit asana (v1.12.1), in all seven verbs. Fixed in both with live-captured fixtures; unaddressed in jira / linear — this is what §3 proposes to close. |
-| A tool's MCP goes down or changes contract                                                | open            | E2E canary covers tarball install + smoke against real npm. A live-MCP smoke per adapter (C3) is still missing — the canary tests packaging, not the MCP contract.                        |
-| Tarball size explodes with N adapters × M locales                                         | mitigated       | Tarball snapshot test catches drift; size-limit gate makes the budget explicit. Note both stale on any change to a published `dist` file list — fix with no changeset.                    |
-| Verb surface grows past 10 → harder to audit the autonomous allowlist                     | open            | `crud-vocabulary.md` is canonical; each new verb goes through `contract-check` Phase A. **But the allowlist itself is not enforced at runtime** — see C2 in §2.1.                         |
-| Skill-judge baseline drifts as the rubric evolves                                         | mitigated       | Rubric golden master + drift gate snapshots rubric input next to score. Any SKILL.md PR must touch the baseline file — CI runs the gate without the local skip flag.                      |
+| Risk                                                                                      | Status          | Mitigation                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A transport's mock encodes the shape the author assumed, not the one the server sends** | ⚠️ materialized | Hit Trello (v1.10.1) for real. Then hit asana (v1.12.1), in all seven verbs. Then hit linear (v1.4.0), in all ten. Fixed in the three with live-captured fixtures; unaddressed in jira — this is what §3 proposes to close. |
+| A tool's MCP goes down or changes contract                                                | open            | E2E canary covers tarball install + smoke against real npm. A live-MCP smoke per adapter (C3) is still missing — the canary tests packaging, not the MCP contract.                                                          |
+| Tarball size explodes with N adapters × M locales                                         | mitigated       | Tarball snapshot test catches drift; size-limit gate makes the budget explicit. Note both stale on any change to a published `dist` file list — fix with no changeset.                                                      |
+| Verb surface grows past 10 → harder to audit the autonomous allowlist                     | open            | `crud-vocabulary.md` is canonical; each new verb goes through `contract-check` Phase A. **But the allowlist itself is not enforced at runtime** — see C2 in §2.1.                                                           |
+| Skill-judge baseline drifts as the rubric evolves                                         | mitigated       | Rubric golden master + drift gate snapshots rubric input next to score. Any SKILL.md PR must touch the baseline file — CI runs the gate without the local skip flag.                                                        |
 
 ---
 

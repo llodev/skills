@@ -27,7 +27,7 @@ Linear utiliza el **Linear MCP** sobre Streamable-HTTP en `https://mcp.linear.ap
 
 Para cualquier agente compatible con MCP (Claude Code, Cursor, Codex, Windsurf, Cline, Roo Code):
 
-- **Claude Code**: `claude mcp add linear -s project -- npx -y @linear/mcp-server` (o sigue la [guía de setup del MCP de Linear](https://linear.app/docs/mcp)) y aprueba el flujo OAuth en tu navegador.
+- **Claude Code**: `claude mcp add --transport http linear https://mcp.linear.app/mcp` y después `/mcp` para iniciar sesión (consulta también la [guía de setup del MCP de Linear](https://linear.app/docs/mcp)).
 - **Cursor / Windsurf / Cline / Roo Code**: añade una entrada MCP en la configuración del agente apuntando a `https://mcp.linear.app/mcp`.
 - **Codex**: añade una entrada `[mcp_servers.linear]` en `~/.codex/config.toml`.
 
@@ -35,34 +35,18 @@ En Claude Code, verifica con `claude mcp list` — `linear` debería aparecer co
 
 ## Setup de la config
 
-El script `init` enumera tu equipo de Linear, estados, etiquetas, miembros y configuración de estimación, y luego escribe un `.linear.json`. Ejecútalo desde una sesión de agente que ya tenga el Linear MCP conectado, o de forma independiente con una clave API de Linear.
-
-**Modo MCP (recomendado):**
-
-```bash
-npx @llodev/pm-tasks-linear init
-```
-
-Sigue los pasos. El script utiliza el Linear MCP para descubrir los metadatos de tu equipo — no se requieren credenciales adicionales.
-
-**GraphQL independiente (sin MCP):**
-
-Crea una clave API personal en [linear.app/settings/api](https://linear.app/settings/api), y luego:
+`init` lee el equipo, los estados, las etiquetas, los miembros y la configuración de estimación de Linear y escribe `.linear.json`. Crea una clave API personal en [linear.app/settings/api](https://linear.app/settings/api) y después:
 
 ```bash
 export LINEAR_API_KEY=lin_api_...
 npx @llodev/pm-tasks-linear init
 ```
 
-Elige dónde guardar la config:
+La clave solo se usa para esa lectura y nunca se guarda en el archivo.
 
-- **local** → `./.linear.json` (recomendado para configuraciones por proyecto, se puede commitear).
-- **global** → valor predeterminado de la plataforma:
-  - macOS / Linux (XDG): `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json`, o `~/.config/llodev/pm-tasks/linear.json`.
-  - Windows: `%APPDATA%\llodev\pm-tasks\linear.json`.
-  - Personalizar con `LLODEV_PM_TASKS_CONFIG_HOME=/tu/ruta`.
+**Sin clave:** pide a tu agente, con el Linear MCP conectado, que cree el `.linear.json` de tu equipo. Desde código, `runInit({ mcp, locale, pick, yesNo })` hace lo mismo a través del MCP; los tres últimos responden a las preguntas, que sin ellos van a la terminal.
 
-El prompt de init muestra la ruta absoluta donde se guardará el archivo.
+El archivo se guarda en `./.linear.json`; usa `--output <ruta>` para otro lugar. La skill también lee la config global: `$XDG_CONFIG_HOME/llodev/pm-tasks/linear.json` o `~/.config/llodev/pm-tasks/linear.json` en macOS y Linux, `%APPDATA%\llodev\pm-tasks\linear.json` en Windows. `LLODEV_PM_TASKS_CONFIG_HOME` cambia esa carpeta.
 
 Ejecuta comprobaciones de salud del workspace en cualquier momento con:
 
@@ -87,17 +71,17 @@ npx @llodev/pm-tasks-linear init --doctor
 
 ## Notas específicas de Linear
 
-**Sub-incidencias como listas de verificación:** Linear no tiene listas de verificación nativas. Los elementos de una lista de verificación de la tarjeta genérica se convierten en **sub-incidencias** (`save_issue { parentId }`). `checklist.check` mueve la sub-incidencia al estado completado.
+**Sub-incidencias como listas de verificación:** Linear no tiene listas de verificación nativas. Los elementos de una lista de verificación de la tarjeta genérica se convierten en **sub-incidencias** (`CreateIssue` + `parent`). `checklist.check` mueve la sub-incidencia al estado completado.
 
-**Estados por tipo:** El adaptador resuelve estados por tipo (`unstarted`, `started`, `completed`, `canceled`) — nunca por nombre. Los nombres de estado dependen del idioma y pueden ser personalizados por el equipo.
+**Estados por tipo:** El adaptador resuelve estados por tipo (`unstarted`, `started`, `completed`, `canceled`), porque los equipos renombran y traducen los nombres de los estados. Un nombre solo funciona cuando lo escribes exactamente como está en el equipo.
 
 **Asignación única:** Linear admite un único asignado por incidencia. `task.assignee.add` es una operación de asignación — reemplaza al asignado actual.
 
-**Etiquetas como conjunto de reemplazo:** Cualquier escritura de etiquetas sobreescribe toda la lista. El adaptador siempre lee las etiquetas actuales antes de escribir (lectura-modificación-escritura).
+**Las etiquetas son operaciones:** Las actualizaciones añaden y quitan etiquetas por id, así que las etiquetas que el adaptador no nombra se quedan en la incidencia. Solo se sustituyen las etiquetas `est:<slug>`.
 
 **Ciclos = sprints:** `task.sprint.set` asigna una incidencia a un ciclo de Linear. Los ciclos son específicos del equipo — actívalos en Configuración del equipo antes de usar. Devuelve `NOT_APPLICABLE` cuando los ciclos están deshabilitados.
 
-**Upsert con save_issue:** Cuando `id` no está presente, `save_issue` **crea** una nueva incidencia. Siempre pasa `id` en las actualizaciones — omitirlo crea silenciosamente un duplicado.
+**Claves y UUID:** `ENG-42` y las URL de incidencias sirven como referencia. El adaptador las resuelve al UUID que Linear exige en las escrituras.
 
 ## Documentación
 

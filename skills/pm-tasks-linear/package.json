@@ -16,6 +16,9 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
+    "docs",
+    "anti-patterns",
+    "references",
     "i18n",
     "schemas",
     "manifest.json",
@@ -52,6 +55,9 @@
   },
   "dependencies": {
     "@llodev/pm-tasks-core": "workspace:^"
+  },
+  "devDependencies": {
+    "@llodev/pm-tasks-testkit": "workspace:^"
   },
   "publishConfig": {
     "access": "public"

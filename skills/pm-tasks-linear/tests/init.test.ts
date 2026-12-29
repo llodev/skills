@@ -6,6 +6,7 @@ import {
   type LinearInitApi,
   type InitDeps,
 } from "../src/init-flow.js";
+import { makeMcp, mcpFixture } from "./helpers/mcp-stub.js";
 
 // ---------------------------------------------------------------------------
 // Stub helpers
@@ -337,34 +338,23 @@ describe("runInit — GraphQL path (mocked fetch)", () => {
 // MCP path — via deps.mcp (McpCaller injection)
 // ---------------------------------------------------------------------------
 
-describe("runInit — MCP path (mocked McpCaller)", () => {
-  it("calls list_teams, list_issue_statuses, list_issue_labels, list_users, get_team via MCP", async () => {
-    const mcpCalls: Array<{ tool: string; args: Record<string, unknown> }> = [];
-
-    const mockMcp = async (tool: string, args: Record<string, unknown>) => {
-      mcpCalls.push({ tool, args });
-      switch (tool) {
-        case "list_teams":
-          return { nodes: [{ id: "mcp-team", key: "MCP", name: "MCP Team" }] };
-        case "list_issue_statuses":
-          return {
-            nodes: [{ id: "s-done", name: "Done", type: "completed" }],
-          };
-        case "list_issue_labels":
-          return { nodes: [{ id: "l-bug", name: "bug" }] };
-        case "list_users":
-          return { nodes: [{ id: "u-alice", name: "Alice", email: "alice@co.com" }] };
-        case "get_team":
-          return { cyclesEnabled: false, issueEstimationType: "fibonacci" };
-        case "list_cycles":
-          return { nodes: [] };
-        default:
-          throw new Error(`Unexpected MCP call: ${tool}`);
-      }
-    };
-
+describe("runInit — MCP path", () => {
+  const TEAM_ID = "00000000-0000-4000-8000-000000000001";
+  const LIVE = {
+    ListTeams: mcpFixture("list_teams"),
+    ListIssueLabels: mcpFixture("list_labels"),
+    ListUsers: mcpFixture("list_users"),
+    ListCycles: mcpFixture("list_cycles.empty"),
+    ListProjects: mcpFixture("list_projects.empty"),
+    RetrieveEntities: (args: Record<string, unknown>) =>
+      JSON.stringify(args).includes("issueStates")
+        ? mcpFixture("retrieve_team.states")
+        : mcpFixture("retrieve_team.estimates_off"),
+  };
+  const init = async (responses: Record<string, unknown> = {}) => {
+    const { mcp, calls } = makeMcp({ ...LIVE, ...responses });
     const out = await runInit({
-      mcp: mockMcp,
+      mcp,
       locale: "en-US",
       pick: async (_label, choices) => choices[0].value,
       yesNo: async () => false,
@@ -373,22 +363,79 @@ describe("runInit — MCP path (mocked McpCaller)", () => {
       doLoadSchema: async () => ({}),
       outPath: "/dev/null",
     });
+    return { out, calls };
+  };
 
-    expect((out["team"] as Record<string, unknown>)["id"]).toBe("mcp-team");
-    expect(mcpCalls.map((c) => c.tool)).toContain("list_teams");
-    expect(mcpCalls.map((c) => c.tool)).toContain("list_issue_statuses");
-    expect(mcpCalls.map((c) => c.tool)).toContain("list_issue_labels");
-    expect(mcpCalls.map((c) => c.tool)).toContain("list_users");
-    expect(mcpCalls.map((c) => c.tool)).toContain("get_team");
+  it("discovers the team, states, labels and members from live answers", async () => {
+    const { out, calls } = await init();
+    expect(out["team"]).toEqual({ id: TEAM_ID, key: "ENG", name: "Sample Team" });
+    expect(out["states"]).toContainEqual({
+      id: "00000000-0000-4000-8000-000000000503",
+      name: "In Progress",
+      type: "started",
+    });
+    expect((out["labels"] as Array<{ name: string }>).map((l) => l.name)).toEqual(["Bug", "est:3"]);
+    expect(out["members"]).toMatchObject([
+      { id: "00000000-0000-4000-8000-000000000201", name: "Sample User" },
+    ]);
+    expect(out["cycles"]).toMatchObject({ enabled: false });
+    expect(out["estimation"]).toMatchObject({ enabled: false });
+    expect(calls.find((c) => c.tool === "ListIssueLabels")?.args.view).toEqual({
+      type: "Team",
+      team: { id: TEAM_ID },
+    });
+  });
 
-    // Verify corrected MCP param keys (real schema conformance)
-    const statusCall = mcpCalls.find((c) => c.tool === "list_issue_statuses");
-    expect(statusCall?.args).toHaveProperty("team"); // not teamId
-    expect(statusCall?.args).not.toHaveProperty("teamId");
+  it("enables cycles when the team has one, and estimation when it has a scale", async () => {
+    const { out } = await init({
+      ListCycles: { totalCount: 1, page: { hasMore: false }, cycles: [{ id: "c", name: "One" }] },
+      RetrieveEntities: (args: Record<string, unknown>) =>
+        JSON.stringify(args).includes("issueStates")
+          ? mcpFixture("retrieve_team.states")
+          : { entities: [{ id: TEAM_ID, estimateScale: { type: "Fibonacci" } }] },
+    });
+    expect(out["cycles"]).toMatchObject({ enabled: true });
+    expect(out["estimation"]).toMatchObject({ enabled: true });
+  });
 
-    const teamCall = mcpCalls.find((c) => c.tool === "get_team");
-    expect(teamCall?.args).toHaveProperty("query"); // not id
-    expect(teamCall?.args).not.toHaveProperty("id");
+  it("reads every page, also when `page` has no hasMore", async () => {
+    const project = (n: number) => ({ id: `p-${n}`, name: `Project ${n}` });
+    const { out, calls } = await init({
+      ListProjects: (args: Record<string, unknown>) => ({
+        totalCount: 2,
+        page: { offset: args.skip ?? 0, count: 1 },
+        projects: [project(args.skip === 1 ? 2 : 1)],
+      }),
+    });
+    expect(out["projects"]).toEqual([project(1), project(2)]);
+    expect(calls.filter((c) => c.tool === "ListProjects").map((c) => c.args.skip)).toEqual([
+      undefined,
+      1,
+    ]);
+    expect(calls.find((c) => c.tool === "ListProjects")?.args.view).toEqual({
+      type: "Team",
+      teamId: TEAM_ID,
+    });
+  });
+
+  it("reads every member, with the email, when the answer has no totalCount", async () => {
+    const user = (n: number) => ({ id: `u-${n}`, name: `User ${n}`, email: "user@example.com" });
+    const { out, calls } = await init({
+      ListUsers: (args: Record<string, unknown>) =>
+        args.skip === 1
+          ? { page: { hasMore: false }, users: [user(2)] }
+          : { page: { hasMore: true }, users: [user(1)] },
+    });
+    expect(out["members"]).toMatchObject([user(1), user(2)]);
+    expect(calls.find((c) => c.tool === "ListUsers")?.args.select).toEqual({
+      id: true,
+      name: true,
+      email: true,
+    });
+  });
+
+  it("fails on an unexpected answer instead of writing an empty config", async () => {
+    await expect(init({ ListTeams: { nodes: [] } })).rejects.toThrow(/ListTeams/);
   });
 });
 
@@ -478,54 +525,6 @@ describe("runInit — project discovery", () => {
     const auto = out["autonomous"] as Record<string, unknown>;
     const scope = auto["scope"] as Record<string, unknown>;
     expect(scope["projects"]).toBeUndefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Project discovery — MCP path
-// ---------------------------------------------------------------------------
-
-describe("runInit — MCP path project discovery", () => {
-  it("calls list_projects with team id and stores results", async () => {
-    const mcpCalls: Array<{ tool: string; args: Record<string, unknown> }> = [];
-
-    const mockMcp = async (tool: string, args: Record<string, unknown>) => {
-      mcpCalls.push({ tool, args });
-      switch (tool) {
-        case "list_teams":
-          return { nodes: [{ id: "mcp-team", key: "MCP", name: "MCP Team" }] };
-        case "list_issue_statuses":
-          return { nodes: [{ id: "s-done", name: "Done", type: "completed" }] };
-        case "list_issue_labels":
-          return { nodes: [{ id: "l-bug", name: "bug" }] };
-        case "list_users":
-          return { nodes: [{ id: "u-alice", name: "Alice", email: "alice@co.com" }] };
-        case "get_team":
-          return { cyclesEnabled: false, issueEstimationType: "fibonacci" };
-        case "list_cycles":
-          return { nodes: [] };
-        case "list_projects":
-          return { nodes: [{ id: "proj-mcp", name: "MCP Project" }] };
-        default:
-          throw new Error(`Unexpected MCP call: ${tool}`);
-      }
-    };
-
-    const out = await runInit({
-      mcp: mockMcp,
-      locale: "en-US",
-      pick: async (_label, choices) => choices[0].value,
-      yesNo: async () => false,
-      doWrite: async () => undefined,
-      doValidate: async () => ({ ok: true }),
-      doLoadSchema: async () => ({}),
-      outPath: "/dev/null",
-    });
-
-    expect(mcpCalls.map((c) => c.tool)).toContain("list_projects");
-    const projCall = mcpCalls.find((c) => c.tool === "list_projects");
-    expect(projCall?.args).toHaveProperty("team", "mcp-team");
-    expect(out["projects"]).toEqual([{ id: "proj-mcp", name: "MCP Project" }]);
   });
 });
 

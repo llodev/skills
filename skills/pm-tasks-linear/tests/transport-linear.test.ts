@@ -1,895 +1,581 @@
 import { describe, it, expect } from "vitest";
-import { createLinearTransport, type McpCaller } from "../src/transport-linear.js";
+import { createLinearTransport } from "../src/transport-linear.js";
+import type { CreateLinearTransportOptions } from "../src/transport-linear.js";
+import { makeMcp, mcpError, mcpFixture } from "./helpers/mcp-stub.js";
 
-// ---------------------------------------------------------------------------
-// Stub helpers
-// ---------------------------------------------------------------------------
+const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const TEAM = id(1);
+const ISSUE = id(101);
+const CHILD = id(102);
+const USER = id(201);
+const COMMENT = id(301);
+const EST_3 = id(401);
+const BUG = id(402);
+const [TODO, WIP, DONE] = [id(502), id(503), id(504)];
 
-interface CallRecord {
-  tool: string;
-  args: Record<string, unknown>;
-}
+type Config = CreateLinearTransportOptions["config"];
 
-/**
- * Allowed keys for save_issue — mirrors the real Linear MCP schema
- * (additionalProperties: false). Any key outside this set is an error.
- */
-const SAVE_ISSUE_ALLOWED_KEYS = new Set([
-  "id",
-  "team",
-  "title",
-  "description",
-  "assignee",
-  "state",
-  "cycle",
-  "dueDate",
-  "estimate",
-  "labels",
-  "parentId",
-  "priority",
-  "project",
-  "milestone",
-]);
-
-/**
- * Build a recording McpCaller from a per-tool response map.
- * If a tool name is not in the map, the stub throws an unexpected-call error.
- * If the mapped value is an Error instance, it is thrown.
- * For save_issue calls, throws if any key is outside SAVE_ISSUE_ALLOWED_KEYS
- * (faithful to additionalProperties: false in the real schema).
- */
-function makeMcp(responses: Map<string, unknown>): { mcp: McpCaller; calls: CallRecord[] } {
-  const calls: CallRecord[] = [];
-  const mcp: McpCaller = async (tool, args) => {
-    calls.push({ tool, args });
-    if (tool === "save_issue") {
-      const badKeys = Object.keys(args).filter((k) => !SAVE_ISSUE_ALLOWED_KEYS.has(k));
-      if (badKeys.length > 0) {
-        throw new Error(
-          `save_issue received unknown keys (additionalProperties: false): ${badKeys.join(", ")}`,
-        );
-      }
-    }
-    if (responses.has(tool)) {
-      const resp = responses.get(tool);
-      if (resp instanceof Error) throw resp;
-      return resp;
-    }
-    throw new Error(`Unexpected MCP call: ${tool}`);
-  };
-  return { mcp, calls };
-}
-
-/** Default LinearConfig used across all tests */
-const TEST_CONFIG = {
-  team: { id: "team-abc", key: "ENG", name: "Engineering" },
+const CONFIG: Config = {
+  team: { id: TEAM, key: "ENG", name: "Sample Team" },
   states: [
-    { id: "state-unstarted", name: "Todo", type: "unstarted" },
-    { id: "state-started", name: "In Progress", type: "started" },
-    { id: "state-completed", name: "Done", type: "completed" },
-    { id: "state-canceled", name: "Canceled", type: "canceled" },
+    { id: TODO, name: "Todo", type: "unstarted" },
+    { id: WIP, name: "In Progress", type: "started" },
+    { id: DONE, name: "Done", type: "completed" },
   ],
-  labels: [
-    { id: "label-1", name: "bug" },
-    { id: "label-2", name: "feature" },
-    { id: "label-est", name: "est:3-points" },
-  ],
-  members: [{ id: "user-1", name: "Alice", email: "alice@example.com", alias: "alice" }],
-  estimation: {
-    strategy: "story_points" as const,
-    linearTarget: "points" as const,
-    enabled: true,
-  },
+  members: [{ id: USER, name: "Sample User", email: "user@example.com", alias: "sam" }],
+  estimation: { strategy: "story_points", linearTarget: "points", enabled: true },
   cycles: { enabled: true },
 };
 
-// ---------------------------------------------------------------------------
-// T0 — helpers (classifyError, shapeError)
-// Tested indirectly through verb behaviours.
-// ---------------------------------------------------------------------------
+const LIVE = {
+  CreateIssue: mcpFixture("create_issue"),
+  UpdateIssue: mcpFixture("update_issue"),
+  PostComment: mcpFixture("post_comment"),
+  RetrieveEntities: mcpFixture("retrieve_issue"),
+};
 
-describe("createLinearTransport — helpers", () => {
-  it("classifyError: 401/403/unauthorized/forbidden → AUTH_ERROR", async () => {
-    for (const msg of ["401 unauthorized", "403 forbidden", "Unauthorized", "Forbidden access"]) {
-      const { mcp } = makeMcp(new Map([["save_comment", new Error(msg)]]));
-      const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-      const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-      expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.code).toBe("AUTH_ERROR");
-    }
-  });
+function setup(responses: Record<string, unknown> = {}, config: Partial<Config> = {}) {
+  const { mcp, calls } = makeMcp({ ...LIVE, ...responses });
+  const transport = createLinearTransport({ mcp, config: { ...CONFIG, ...config } });
+  const update = () => calls.find((c) => c.tool === "UpdateIssue")?.args;
+  return { transport, calls, update };
+}
 
-  it("classifyError: 429/rate limit → RATE_LIMITED", async () => {
-    const { mcp } = makeMcp(new Map([["save_comment", new Error("429 rate limit exceeded")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("RATE_LIMITED");
-  });
+const createReq = { boardOrProjectId: "-", listOrSectionId: "-", name: "Sample issue" };
 
-  it("classifyError: not found → NOT_FOUND", async () => {
-    const { mcp } = makeMcp(new Map([["save_comment", new Error("Issue not found")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("NOT_FOUND");
-  });
-
-  it("classifyError: generic error → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["save_comment", new Error("something broke")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("MCP_ERROR");
-  });
-
-  it("shapeError: bad response shape → MCP_ERROR with verb in details", async () => {
-    const { mcp } = makeMcp(new Map([["save_comment", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.code).toBe("MCP_ERROR");
-      expect(r.details).toMatchObject({ verb: "task.comment.add" });
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T0b — save_issue key-guard (regression net)
-// ---------------------------------------------------------------------------
-
-describe("makeMcp stub — save_issue key-guard", () => {
-  it("rejects an unknown key (stateId) to prove the guard fires", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", { id: "x", url: "u" }]]));
-    await expect(mcp("save_issue", { id: "i-1", stateId: "state-abc" })).rejects.toThrow(
-      /unknown keys.*stateId/,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T1 — taskCreate
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskCreate", () => {
-  it("success: dispatches save_issue with team + title; returns id + url", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["save_issue", { id: "issue-42", url: "https://linear.app/team/issue/ENG-42" }]]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCreate({
-      boardOrProjectId: "IGNORED",
-      listOrSectionId: "IGNORED",
-      name: "My Issue",
-      description: "some body",
+describe("task.create", () => {
+  it("creates in the configured team and reads the URL back", async () => {
+    const { transport, calls } = setup();
+    const res = await transport.taskCreate({
+      ...createReq,
+      description: "**Goal**",
+      dueDate: "2027-01-15T10:00:00Z",
     });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toMatchObject({
-      team: "team-abc",
-      title: "My Issue",
-      description: "some body",
-    });
-    expect(r).toEqual({
-      ok: true,
-      data: { id: "issue-42", url: "https://linear.app/team/issue/ENG-42" },
-    });
-  });
-
-  it("boardOrProjectId and listOrSectionId are IGNORED: team comes from config", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", { id: "issue-5" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskCreate({
-      boardOrProjectId: "should-not-appear",
-      listOrSectionId: "also-ignored",
-      name: "x",
-    });
-    const argsStr = JSON.stringify(calls[0].args);
-    expect(argsStr).not.toContain("should-not-appear");
-    expect(argsStr).not.toContain("also-ignored");
-    expect(calls[0].args.team).toBe("team-abc");
-  });
-
-  it("no description: does not include description key in args", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", { id: "issue-6" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskCreate({ boardOrProjectId: "b", listOrSectionId: "s", name: "n" });
-    expect(Object.keys(calls[0].args)).not.toContain("description");
-  });
-
-  it("maps req.dueDate to dueDate (YYYY-MM-DD) on the create save_issue", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", { id: "issue-7" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskCreate({
-      boardOrProjectId: "b",
-      listOrSectionId: "s",
-      name: "n",
-      dueDate: "2026-07-20T00:00:00.000Z",
-    });
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args.dueDate).toBe("2026-07-20");
-  });
-
-  it("omits dueDate on create when absent", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", { id: "issue-8" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskCreate({ boardOrProjectId: "b", listOrSectionId: "s", name: "n" });
-    expect(Object.prototype.hasOwnProperty.call(calls[0].args, "dueDate")).toBe(false);
-  });
-
-  it("shape error: stub returns {} (no id) → MCP_ERROR with verb details", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCreate({ boardOrProjectId: "b", listOrSectionId: "s", name: "n" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.code).toBe("MCP_ERROR");
-      expect(r.details).toMatchObject({ verb: "task.create" });
-    }
-  });
-
-  it("MCP throws 401 → AUTH_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("401 Unauthorized")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCreate({ boardOrProjectId: "b", listOrSectionId: "s", name: "n" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("AUTH_ERROR");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T1b — taskCreate with defaultProjectId
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskCreate + defaultProjectId", () => {
-  it("passes project: <id> to save_issue when config.defaultProjectId is set", async () => {
-    const configWithProject = {
-      ...TEST_CONFIG,
-      projects: [{ id: "proj-abc", name: "Alpha" }],
-      defaultProjectId: "proj-abc",
-    };
-    const { mcp, calls } = makeMcp(
-      new Map([["save_issue", { id: "issue-99", url: "https://linear.app/i/ENG-99" }]]),
-    );
-    const t = createLinearTransport({ mcp, config: configWithProject });
-    const r = await t.taskCreate({
-      boardOrProjectId: "IGNORED",
-      listOrSectionId: "IGNORED",
-      name: "Scoped Issue",
-    });
-    expect(r.ok).toBe(true);
-    expect(calls[0].args).toMatchObject({ project: "proj-abc" });
-  });
-
-  it("does NOT include project key when defaultProjectId is absent", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", { id: "issue-100" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskCreate({ boardOrProjectId: "b", listOrSectionId: "s", name: "n" });
-    expect(Object.keys(calls[0].args)).not.toContain("project");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T2 — taskMove
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskMove", () => {
-  it("success: open → unstarted; resolves state id from config.states; single save_issue call", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskMove({ taskId: "issue-1", targetListOrSectionId: "open" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "issue-1", state: "state-unstarted" });
-    expect(r).toEqual({
-      ok: true,
-      data: { previousListOrSectionId: null, newListOrSectionId: "state-unstarted" },
-    });
-  });
-
-  it("state-by-type: wip → started state id", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskMove({ taskId: "issue-2", targetListOrSectionId: "wip" });
-
-    expect(calls[0].args.state).toBe("state-started");
-  });
-
-  it("state-by-type: done → completed state id", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskMove({ taskId: "issue-3", targetListOrSectionId: "done" });
-
-    expect(calls[0].args.state).toBe("state-completed");
-  });
-
-  it("raw Linear type passthrough: passes type string directly when no config.states", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const configNoStates = { ...TEST_CONFIG, states: [] };
-    const t = createLinearTransport({ mcp, config: configNoStates });
-    await t.taskMove({ taskId: "issue-4", targetListOrSectionId: "started" });
-
-    expect(calls[0].args.state).toBe("started");
-  });
-
-  it("MCP throws 429 → RATE_LIMITED", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("429 Too Many Requests")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskMove({ taskId: "issue-1", targetListOrSectionId: "done" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("RATE_LIMITED");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T3 — checklistCheck (sub-issue → state)
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — checklistCheck", () => {
-  it("complete: moves sub-issue to completed state", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.checklistCheck({
-      taskId: "parent-1",
-      checklistId: "ignored",
-      itemId: "sub-issue-1",
-      targetState: "complete",
-    });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "sub-issue-1", state: "state-completed" });
-    expect(r).toEqual({
-      ok: true,
-      data: { previousState: "incomplete", newState: "complete" },
-    });
-  });
-
-  it("incomplete: moves sub-issue to unstarted state", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.checklistCheck({
-      taskId: "parent-1",
-      checklistId: "ignored",
-      itemId: "sub-issue-2",
-      targetState: "incomplete",
-    });
-
-    expect(calls[0].args).toEqual({ id: "sub-issue-2", state: "state-unstarted" });
-    expect(r).toEqual({
-      ok: true,
-      data: { previousState: "complete", newState: "incomplete" },
-    });
-  });
-
-  it("MCP error → MCP_ERROR propagated", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("MCP error")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.checklistCheck({
-      taskId: "parent-1",
-      checklistId: "c",
-      itemId: "sub-1",
-      targetState: "complete",
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("MCP_ERROR");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T4 — taskClose
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskClose", () => {
-  it("success: hardcodes 'completed' type; single save_issue call; returns closed + movedToListOrSectionId", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskClose({ taskId: "issue-10" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "issue-10", state: "state-completed" });
-    expect(r).toEqual({
-      ok: true,
-      data: { closed: true, movedToListOrSectionId: "state-completed" },
-    });
-  });
-
-  it("MCP throws → error code propagated", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("not found")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskClose({ taskId: "issue-10" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("NOT_FOUND");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T5 — taskDueDateSet
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskDueDateSet", () => {
-  it("success: dispatches save_issue with dueDate (YYYY-MM-DD slice)", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskDueDateSet({ taskId: "issue-1", dueAt: "2026-12-31T00:00:00.000Z" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "issue-1", dueDate: "2026-12-31" });
-    expect(r).toEqual({
-      ok: true,
-      data: { previousDueAt: null, newDueAt: "2026-12-31" },
-    });
-  });
-
-  it("invalid dueAt → INVALID_REQUEST (no MCP call)", async () => {
-    const { mcp, calls } = makeMcp(new Map());
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskDueDateSet({ taskId: "issue-1", dueAt: "bad" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("INVALID_REQUEST");
-    expect(calls).toHaveLength(0);
-  });
-
-  it("MCP error → error code propagated", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("403 Forbidden")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskDueDateSet({ taskId: "issue-1", dueAt: "2026-12-31" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("AUTH_ERROR");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T6 — taskAssigneeAdd (single-assignee set-not-add)
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskAssigneeAdd", () => {
-  it("success: dispatches save_issue with assignee; single-assignee set", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskAssigneeAdd({ taskId: "issue-1", userId: "user-abc" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "issue-1", assignee: "user-abc" });
-    expect(r).toEqual({
-      ok: true,
-      data: { added: true, currentAssigneeIds: ["user-abc"] },
-    });
-  });
-
-  it("accepts 'me' as userId", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskAssigneeAdd({ taskId: "issue-2", userId: "me" });
-    expect(calls[0].args.assignee).toBe("me");
-  });
-
-  it("MCP error → error code propagated", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("not found")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskAssigneeAdd({ taskId: "issue-3", userId: "u" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("NOT_FOUND");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T7 — taskCommentAdd
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskCommentAdd", () => {
-  it("success: dispatches save_comment with issueId + body; returns commentId + postedAt", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([["save_comment", { id: "comment-1", createdAt: "2026-06-27T00:00:00.000Z" }]]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "Hello world" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_comment");
-    expect(calls[0].args).toEqual({ issueId: "issue-1", body: "Hello world" });
-    expect(r).toEqual({
-      ok: true,
-      data: { commentId: "comment-1", postedAt: "2026-06-27T00:00:00.000Z" },
-    });
-  });
-
-  it("shape error: missing createdAt → MCP_ERROR", async () => {
-    const { mcp } = makeMcp(new Map([["save_comment", { id: "c-1" }]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskCommentAdd({ taskId: "issue-1", text: "x" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.code).toBe("MCP_ERROR");
-      expect(r.details).toMatchObject({ verb: "task.comment.add" });
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T8 — taskParentSet
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskParentSet", () => {
-  it("success: dispatches save_issue with id + parentId", async () => {
-    const { mcp, calls } = makeMcp(new Map([["save_issue", {}]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskParentSet?.({ taskId: "issue-child", parentId: "issue-parent" });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].tool).toBe("save_issue");
-    expect(calls[0].args).toEqual({ id: "issue-child", parentId: "issue-parent" });
-    expect(r).toEqual({
-      ok: true,
-      data: { previousParentId: null, newParentId: "issue-parent" },
-    });
-  });
-
-  it("transport exposes taskParentSet as a method", () => {
-    const { mcp } = makeMcp(new Map());
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    expect(typeof t.taskParentSet).toBe("function");
-  });
-
-  it("MCP error → error code propagated", async () => {
-    const { mcp } = makeMcp(new Map([["save_issue", new Error("not found")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskParentSet?.({ taskId: "issue-child", parentId: "issue-parent" });
-    expect(r?.ok).toBe(false);
-    if (r && !r.ok) expect(r.code).toBe("NOT_FOUND");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T9 — taskEstimateSet (label replace-set, NOT_APPLICABLE gate)
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskEstimateSet", () => {
-  const ESTIMATE_CONFIG = {
-    strategy: "story_points" as const,
-    linearTarget: "points" as const,
-    scale: [1, 2, 3, 5, 8, 13],
-  };
-
-  it("success: reads labels, strips est:*, merges new est: label, writes save_issue with estimate", async () => {
-    // Note: normalizeEstimate(3, story_points) → humanReadable="3" → slug="3" → estLabelName="est:3"
-    // TEST_CONFIG has est:3-points (not est:3), so label is NOT in registry → M1 create-on-demand fires.
-    const { mcp, calls } = makeMcp(
-      new Map([
-        [
-          "get_issue",
-          {
-            labels: [
-              { id: "label-1", name: "bug" },
-              { id: "label-est-old", name: "est:2-points" },
-            ],
-          },
-        ],
-        ["create_issue_label", { id: "new-est-3-id" }],
-        ["save_issue", {}],
-      ]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: 3,
-      config: ESTIMATE_CONFIG,
-    });
-
-    // M1: get_issue + create_issue_label + save_issue
-    expect(calls).toHaveLength(3);
-    expect(calls[0].tool).toBe("get_issue");
-    expect(calls[0].args).toEqual({ id: "issue-1" });
-    expect(calls[1].tool).toBe("create_issue_label");
-    expect(calls[2].tool).toBe("save_issue");
-
-    // label-1 (bug) survives; est:2-points is stripped (starts with est:)
-    // new est:3 label from create_issue_label is added
-    const labels = calls[2].args.labels as string[];
-    expect(labels).toContain("label-1");
-    expect(labels).not.toContain("label-est-old");
-    expect(labels).toContain("new-est-3-id");
-
-    expect(r?.ok).toBe(true);
-    if (r?.ok) {
-      expect(r.data.normalized.points).toBe(3);
-    }
-  });
-
-  it("estimation disabled → NOT_APPLICABLE (no MCP calls)", async () => {
-    const { mcp, calls } = makeMcp(new Map());
-    const configDisabled = {
-      ...TEST_CONFIG,
-      estimation: { ...TEST_CONFIG.estimation, enabled: false },
-    };
-    const t = createLinearTransport({ mcp, config: configDisabled });
-    const r = await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: 3,
-      config: ESTIMATE_CONFIG,
-    });
-    expect(calls).toHaveLength(0);
-    expect(r?.ok).toBe(false);
-    if (r && !r.ok) {
-      expect(r.code).toBe("NOT_APPLICABLE");
-      expect(r.details?.reason).toBe("estimation_disabled");
-    }
-  });
-
-  it("invalid estimate input → INVALID_REQUEST (no MCP calls)", async () => {
-    const { mcp, calls } = makeMcp(new Map());
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: "not-a-number-or-valid-size",
-      config: {
-        strategy: "story_points" as const,
-        linearTarget: "points" as const,
-        scale: [1, 2, 3],
+    expect(calls[0]).toEqual({
+      tool: "CreateIssue",
+      args: {
+        team: { id: TEAM },
+        title: "Sample issue",
+        description: "**Goal**",
+        dueDate: { date: "2027-01-15" },
       },
     });
-    // normalizeEstimate may accept or reject — if rejected, should be INVALID_REQUEST
-    if (r && !r.ok) {
-      expect(r.code).toBe("INVALID_REQUEST");
-    }
-    // Either way no MCP calls when estimate is invalid
-    if (r && !r.ok) expect(calls).toHaveLength(0);
-  });
-
-  it("transport exposes taskEstimateSet as a method", () => {
-    const { mcp } = makeMcp(new Map());
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    expect(typeof t.taskEstimateSet).toBe("function");
-  });
-
-  it("linearTarget 'none': writes labelIds only (no estimate field)", async () => {
-    // M1: label not in registry → create_issue_label fires; save_issue is calls[2]
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["get_issue", { labels: [] }],
-        ["create_issue_label", { id: "est-label-none" }],
-        ["save_issue", {}],
-      ]),
-    );
-    const configNone = {
-      ...TEST_CONFIG,
-      labels: [], // empty → create-on-demand fires
-      estimation: {
-        strategy: "story_points" as const,
-        linearTarget: "none" as const,
-        enabled: true,
-      },
-    };
-    const t = createLinearTransport({ mcp, config: configNone });
-    await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: 3,
-      config: { strategy: "story_points" as const, linearTarget: "none" as const },
-    });
-
-    // calls: get_issue(0), create_issue_label(1), save_issue(2)
-    const saveCall = calls.find((c) => c.tool === "save_issue");
-    expect(saveCall).toBeDefined();
-    expect(Object.keys(saveCall!.args)).not.toContain("estimate");
-    expect(Object.keys(saveCall!.args)).toContain("labels");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// T10 — taskSprintSet (cycle, NOT_APPLICABLE gate)
-// ---------------------------------------------------------------------------
-
-describe("createLinearTransport — taskSprintSet", () => {
-  it("success: resolves cycle by name via list_cycles, then dispatches save_issue with cycleId", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        [
-          "list_cycles",
-          {
-            nodes: [
-              { id: "cycle-10", name: "Sprint 10", number: 10 },
-              { id: "cycle-11", name: "Sprint 11", number: 11 },
-            ],
-          },
-        ],
-        ["save_issue", {}],
-      ]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "Sprint 10" });
-
-    expect(calls).toHaveLength(2);
-    expect(calls[0].tool).toBe("list_cycles");
-    expect(calls[0].args).toEqual({ teamId: "team-abc" });
-    expect(calls[1].tool).toBe("save_issue");
-    expect(calls[1].args).toEqual({ id: "issue-1", cycle: "cycle-10" });
-    expect(r).toEqual({
+    expect(res).toEqual({
       ok: true,
-      data: { previousSprintRef: null, newSprintRef: "cycle-10" },
+      data: { id: ISSUE, url: "https://linear.app/example/issue/ENG-5/sample-issue" },
     });
   });
 
-  it("resolves cycle by number string", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["list_cycles", { nodes: [{ id: "cycle-5", name: "Sprint 5", number: 5 }] }],
-        ["save_issue", {}],
-      ]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "5" });
-
-    expect(calls[1].args.cycle).toBe("cycle-5");
+  it("sends the default project as an object", async () => {
+    const { transport, calls } = setup({}, { defaultProjectId: id(601) });
+    await transport.taskCreate(createReq);
+    expect(calls[0].args).toEqual({
+      team: { id: TEAM },
+      title: "Sample issue",
+      project: { id: id(601) },
+    });
   });
 
-  it("resolves cycle by id directly", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["list_cycles", { nodes: [{ id: "cycle-abc", name: "Sprint 1", number: 1 }] }],
-        ["save_issue", {}],
-      ]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "cycle-abc" });
-
-    expect(calls[1].args.cycle).toBe("cycle-abc");
+  it("still succeeds when only the URL read fails, because the issue exists", async () => {
+    const { transport } = setup({ RetrieveEntities: new Error("429 rate limit") });
+    expect(await transport.taskCreate(createReq)).toEqual({ ok: true, data: { id: ISSUE } });
   });
 
-  it("cycle not found in list_cycles: falls back to sprintRef as cycle", async () => {
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["list_cycles", { nodes: [] }],
-        ["save_issue", {}],
-      ]),
-    );
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "unknown-cycle" });
-
-    expect(calls[1].args.cycle).toBe("unknown-cycle");
+  it("passes on a warning, because the issue exists", async () => {
+    const warnings = ["The requested project was not applied."];
+    const { transport } = setup({ CreateIssue: { ...(LIVE.CreateIssue as object), warnings } });
+    expect(await transport.taskCreate(createReq)).toMatchObject({
+      ok: true,
+      data: { id: ISSUE, warnings },
+    });
   });
 
-  it("cycles disabled → NOT_APPLICABLE (no MCP calls)", async () => {
-    const { mcp, calls } = makeMcp(new Map());
-    const configDisabled = { ...TEST_CONFIG, cycles: { enabled: false } };
-    const t = createLinearTransport({ mcp, config: configDisabled });
-    const r = await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "Sprint 1" });
-
-    expect(calls).toHaveLength(0);
-    expect(r?.ok).toBe(false);
-    if (r && !r.ok) {
-      expect(r.code).toBe("NOT_APPLICABLE");
-      expect(r.details?.reason).toBe("cycles_disabled");
-    }
+  it("reports an unknown team as NOT_FOUND", async () => {
+    const { transport } = setup({ CreateIssue: mcpError("unknown_team") });
+    expect(await transport.taskCreate(createReq)).toMatchObject({ ok: false, code: "NOT_FOUND" });
   });
 
-  it("transport exposes taskSprintSet as a method", () => {
-    const { mcp } = makeMcp(new Map());
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    expect(typeof t.taskSprintSet).toBe("function");
-  });
-
-  it("MCP error → error code propagated", async () => {
-    const { mcp } = makeMcp(new Map([["list_cycles", new Error("429 Too Many Requests")]]));
-    const t = createLinearTransport({ mcp, config: TEST_CONFIG });
-    const r = await t.taskSprintSet?.({ taskId: "issue-1", sprintRef: "Sprint 1" });
-    expect(r?.ok).toBe(false);
-    if (r && !r.ok) expect(r.code).toBe("RATE_LIMITED");
+  it("reports an answer without an issue", async () => {
+    const { transport } = setup({ CreateIssue: { id: ISSUE } });
+    expect(await transport.taskCreate(createReq)).toMatchObject({ ok: false, code: "MCP_ERROR" });
   });
 });
 
-// ---------------------------------------------------------------------------
-// T9-M1 — taskEstimateSet: label create-on-demand (M1 fix)
-// ---------------------------------------------------------------------------
+describe("issue references", () => {
+  it.each(["ENG-5", "https://linear.app/example/issue/ENG-5/sample-issue"])(
+    "resolves %s to the UUID that UpdateIssue requires",
+    async (ref) => {
+      const { transport, calls } = setup();
+      const res = await transport.taskClose({ taskId: ref });
+      expect(res.ok).toBe(true);
+      expect(calls).toEqual([
+        {
+          tool: "RetrieveEntities",
+          args: {
+            entities: [{ type: "Issue", id: ref }],
+            selectByType: { Issue: { identifier: true } },
+          },
+        },
+        { tool: "UpdateIssue", args: { issue: { id: ISSUE }, state: { id: DONE } } },
+      ]);
+    },
+  );
 
-describe("createLinearTransport — taskEstimateSet M1 (label create-on-demand)", () => {
-  const ESTIMATE_CONFIG = {
-    strategy: "story_points" as const,
-    linearTarget: "points" as const,
-    scale: [1, 2, 3, 5, 8, 13],
+  it("does not look a UUID up", async () => {
+    const { transport, calls } = setup();
+    await transport.taskClose({ taskId: ISSUE });
+    expect(calls.map((c) => c.tool)).toEqual(["UpdateIssue"]);
+  });
+
+  it("answers NOT_FOUND for an unknown key and writes nothing", async () => {
+    const { transport, calls } = setup({ RetrieveEntities: mcpFixture("retrieve_none") });
+    expect(await transport.taskClose({ taskId: "ENG-9999" })).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(calls.map((c) => c.tool)).toEqual(["RetrieveEntities"]);
+  });
+
+  it("treats a deleted issue as not found and writes nothing", async () => {
+    const { transport, calls } = setup({
+      RetrieveEntities: { entities: [{ id: ISSUE, type: "Issue", trashed: true }] },
+    });
+    expect(await transport.taskCommentAdd({ taskId: "ENG-5", text: "x" })).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(calls.map((c) => c.tool)).toEqual(["RetrieveEntities"]);
+  });
+
+  it("passes on a warning that does not say the change was skipped", async () => {
+    const warnings = ["Something to know."];
+    const { transport } = setup({ UpdateIssue: { ...(LIVE.UpdateIssue as object), warnings } });
+    expect(await transport.taskClose({ taskId: ISSUE })).toMatchObject({
+      ok: true,
+      data: { closed: true, warnings },
+    });
+  });
+
+  it("answers NOT_FOUND for an unknown UUID, even when it contains an HTTP code", async () => {
+    const { transport } = setup({ UpdateIssue: mcpError("unknown_issue") });
+    expect(await transport.taskClose({ taskId: ISSUE })).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+  });
+});
+
+describe("task.move", () => {
+  const move = (target: string, config: Partial<Config> = {}) => {
+    const s = setup({}, config);
+    return s.transport
+      .taskMove({ taskId: ISSUE, targetListOrSectionId: target })
+      .then((res) => ({ res, state: s.update()?.state }));
   };
 
-  it("creates est: label via create_issue_label when label not in config.labels", async () => {
-    // Config has NO est:3-points label
-    const configNoLabel = {
-      ...TEST_CONFIG,
-      labels: [{ id: "label-1", name: "bug" }], // no est: labels
-    };
-
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["get_issue", { labels: [{ id: "label-1", name: "bug" }] }],
-        ["create_issue_label", { id: "new-est-label-id" }],
-        ["save_issue", {}],
-      ]),
-    );
-
-    const t = createLinearTransport({ mcp, config: configNoLabel });
-    const r = await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: 3,
-      config: ESTIMATE_CONFIG,
+  it.each([
+    ["open", TODO],
+    ["wip", WIP],
+    ["done", DONE],
+    ["started", WIP],
+    ["In Progress", WIP],
+    [WIP, WIP],
+  ])("resolves %s to the configured state", async (target, stateId) => {
+    const { res, state } = await move(target);
+    expect(state).toEqual({ id: stateId });
+    expect(res).toEqual({
+      ok: true,
+      data: { previousListOrSectionId: null, newListOrSectionId: stateId },
     });
-
-    // Should have called: get_issue, create_issue_label, save_issue
-    expect(calls).toHaveLength(3);
-    expect(calls[1].tool).toBe("create_issue_label");
-    expect(calls[1].args.name).toMatch(/^est:/);
-    expect(calls[1].args.teamId).toBe("team-abc");
-
-    // The new label id should appear in save_issue labels
-    const labels = calls[2].args.labels as string[];
-    expect(labels).toContain("new-est-label-id");
-
-    expect(r?.ok).toBe(true);
   });
 
-  it("uses config.labels label when est: label already registered — no create_issue_label call", async () => {
-    // input=3, strategy=story_points → humanReadable="3" → slug="3" → estLabelName="est:3"
-    // Config must have a label named exactly "est:3" for registry lookup to succeed.
-    const configWithExactLabel = {
-      ...TEST_CONFIG,
-      labels: [
-        { id: "label-1", name: "bug" },
-        { id: "label-est-3", name: "est:3" }, // exact match for slug "3"
-      ],
-    };
-
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["get_issue", { labels: [] }],
-        ["save_issue", {}],
-      ]),
-    );
-
-    const t = createLinearTransport({ mcp, config: configWithExactLabel });
-    await t.taskEstimateSet?.({
-      taskId: "issue-1",
-      input: 3,
-      config: ESTIMATE_CONFIG,
-    });
-
-    // Only get_issue + save_issue — no create_issue_label because label found in registry
-    expect(calls.map((c) => c.tool)).not.toContain("create_issue_label");
-    expect(calls).toHaveLength(2);
-
-    // The registered label id appears in labels
-    const labels = calls[1].args.labels as string[];
-    expect(labels).toContain("label-est-3");
+  it.each([
+    ["wip", { type: "started" }],
+    ["In Review", { name: "In Review" }],
+    [id(777), { id: id(777) }],
+  ])("without configured states sends %s as %o", async (target, expected) => {
+    expect((await move(target, { states: undefined })).state).toEqual(expected);
   });
 
-  it("proceeds without est: label when create_issue_label throws", async () => {
-    const configNoLabel = {
-      ...TEST_CONFIG,
-      labels: [{ id: "label-1", name: "bug" }],
-    };
+  it("reports a state the team does not have", async () => {
+    const { transport } = setup({ UpdateIssue: mcpError("unknown_state") });
+    expect(
+      await transport.taskMove({ taskId: ISSUE, targetListOrSectionId: "No Such State" }),
+    ).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+  });
+});
 
-    const { mcp, calls } = makeMcp(
-      new Map([
-        ["get_issue", { labels: [{ id: "label-1", name: "bug" }] }],
-        ["create_issue_label", new Error("forbidden")],
-        ["save_issue", {}],
-      ]),
-    );
+describe("checklist.check and task.close", () => {
+  it.each([
+    ["complete", DONE, "incomplete"],
+    ["incomplete", TODO, "complete"],
+  ] as const)("sets the sub-issue to %s", async (targetState, stateId, previousState) => {
+    const { transport, update } = setup();
+    const res = await transport.checklistCheck({
+      taskId: ISSUE,
+      checklistId: "-",
+      itemId: CHILD,
+      targetState,
+    });
+    expect(update()).toEqual({ issue: { id: CHILD }, state: { id: stateId } });
+    expect(res).toEqual({ ok: true, data: { previousState, newState: targetState } });
+  });
 
-    const t = createLinearTransport({ mcp, config: configNoLabel });
-    const r = await t.taskEstimateSet?.({
-      taskId: "issue-1",
+  it("closes with the completed state", async () => {
+    const { transport, update } = setup();
+    expect(await transport.taskClose({ taskId: ISSUE })).toEqual({
+      ok: true,
+      data: { closed: true, movedToListOrSectionId: DONE },
+    });
+    expect(update()).toEqual({ issue: { id: ISSUE }, state: { id: DONE } });
+  });
+});
+
+describe("task.due-date.set", () => {
+  it("sends the date part as an object", async () => {
+    const { transport, update } = setup();
+    expect(
+      await transport.taskDueDateSet({ taskId: ISSUE, dueAt: "2027-01-20T00:00:00Z" }),
+    ).toEqual({ ok: true, data: { previousDueAt: null, newDueAt: "2027-01-20" } });
+    expect(update()).toEqual({ issue: { id: ISSUE }, dueDate: { date: "2027-01-20" } });
+  });
+
+  it("refuses a value that is not a date and calls nothing", async () => {
+    const { transport, calls } = setup();
+    expect(await transport.taskDueDateSet({ taskId: ISSUE, dueAt: "soon" })).toMatchObject({
+      ok: false,
+      code: "INVALID_REQUEST",
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("task.assignee.add", () => {
+  it.each(["sam", "Sample User", "user@example.com", USER])(
+    "resolves %s to the user UUID",
+    async (userId) => {
+      const { transport, update } = setup();
+      expect(await transport.taskAssigneeAdd({ taskId: ISSUE, userId })).toEqual({
+        ok: true,
+        data: { added: true, currentAssigneeIds: [USER] },
+      });
+      expect(update()).toEqual({ issue: { id: ISSUE }, assignee: { id: USER } });
+    },
+  );
+
+  it('resolves "me" through the MCP', async () => {
+    const { transport, update } = setup({ GetCurrentUser: mcpFixture("current_user") });
+    await transport.taskAssigneeAdd({ taskId: ISSUE, userId: "me" });
+    expect(update()?.assignee).toEqual({ id: USER });
+  });
+
+  it.each(["nobody", "", undefined])("refuses %s and writes nothing", async (userId) => {
+    // No alias or email, as `init` writes it: an empty reference must not match the member.
+    const { transport, calls } = setup({}, { members: [{ id: USER, name: "Sample User" }] });
+    expect(
+      await transport.taskAssigneeAdd({ taskId: ISSUE, userId: userId as string }),
+    ).toMatchObject({
+      ok: false,
+      code: "INVALID_REQUEST",
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("task.comment.add", () => {
+  it("posts on the issue and returns the comment id", async () => {
+    const { transport, calls } = setup();
+    const res = await transport.taskCommentAdd({ taskId: "ENG-5", text: "Done" });
+    expect(calls[1]).toEqual({
+      tool: "PostComment",
+      args: { body: "Done", target: { type: "Issue", id: ISSUE } },
+    });
+    expect(res).toMatchObject({ ok: true, data: { commentId: COMMENT } });
+    if (res.ok) expect(Date.parse(res.data.postedAt)).not.toBeNaN();
+  });
+
+  it("reports an answer without a comment", async () => {
+    const { transport } = setup({ PostComment: {} });
+    expect(await transport.taskCommentAdd({ taskId: ISSUE, text: "x" })).toMatchObject({
+      ok: false,
+      code: "MCP_ERROR",
+    });
+  });
+});
+
+describe("task.parent.set", () => {
+  it("resolves both references and sends the parent as an object", async () => {
+    const { transport, update } = setup();
+    const res = await transport.taskParentSet!({ taskId: CHILD, parentId: "ENG-5" });
+    expect(update()).toEqual({ issue: { id: CHILD }, parent: { id: ISSUE } });
+    expect(res).toEqual({ ok: true, data: { previousParentId: null, newParentId: "ENG-5" } });
+  });
+
+  it("detaches with null", async () => {
+    const { transport, update } = setup();
+    await transport.taskParentSet!({ taskId: CHILD, parentId: null as unknown as string });
+    expect(update()).toEqual({ issue: { id: CHILD }, parent: null });
+  });
+});
+
+describe("task.estimate.set", () => {
+  const config = { strategy: "story_points", linearTarget: "points" } as const;
+  const issueWith = (labels: unknown[]) => ({
+    entities: [{ id: ISSUE, type: "Issue", labels, entityName: "Issue" }],
+  });
+  const est8 = { id: id(408), name: "est:8" };
+  const run = (
+    responses: Record<string, unknown>,
+    over: Partial<Config> = {},
+    linearTarget: "points" | "none" = "points",
+  ) => {
+    const s = setup({ ListIssueLabels: mcpFixture("list_labels.empty"), ...responses }, over);
+    return s.transport.taskEstimateSet!({
+      taskId: ISSUE,
       input: 3,
-      config: ESTIMATE_CONFIG,
+      config: { ...config, linearTarget },
+    }).then((res) => ({ ...s, res }));
+  };
+
+  const created = { CreateIssueLabel: mcpFixture("create_label") };
+  const updates = (calls: Array<{ tool: string; args: Record<string, unknown> }>) =>
+    calls.filter((c) => c.tool === "UpdateIssue").map((c) => c.args);
+
+  it("writes points, adds the label and removes only the stale est: label", async () => {
+    const { res, calls } = await run({
+      ...created,
+      RetrieveEntities: issueWith([{ id: BUG, name: "Bug" }, est8]),
+    });
+    expect(updates(calls)).toEqual([
+      { issue: { id: ISSUE }, estimate: { points: 3 } },
+      {
+        issue: { id: ISSUE },
+        labels: [
+          { type: "add", ids: [EST_3] },
+          { type: "remove", ids: [est8.id] },
+        ],
+      },
+    ]);
+    expect(res).toEqual({
+      ok: true,
+      data: { normalized: expect.anything(), fieldWritten: "estimate" },
+    });
+  });
+
+  it("looks the label up by name in the team, and creates it only when it is missing", async () => {
+    const missing = await run({ ...created, RetrieveEntities: issueWith([]) });
+    expect(missing.calls.find((c) => c.tool === "ListIssueLabels")?.args).toEqual({
+      view: { type: "Team", team: { id: TEAM } },
+      name: "est:3",
+    });
+    expect(missing.calls.find((c) => c.tool === "CreateIssueLabel")?.args).toEqual({
+      name: "est:3",
+      team: { id: TEAM },
     });
 
-    // Should still succeed — label creation failure is non-fatal
-    expect(r?.ok).toBe(true);
-    // get_issue + create_issue_label(failed) + save_issue
-    expect(calls).toHaveLength(3);
-    // labels should NOT include the new label (creation failed)
-    const labels = calls[2].args.labels as string[];
-    expect(labels).toContain("label-1"); // non-est label survives
+    const label = { id: EST_3, name: "est:3" };
+    const add = { issue: { id: ISSUE }, labels: [{ type: "add", ids: [EST_3] }] };
+    const found = await run({
+      RetrieveEntities: issueWith([]),
+      ListIssueLabels: { totalCount: 1, labels: [label] },
+    });
+    expect(updates(found.calls)[1]).toEqual(add);
+
+    const known = await run({ RetrieveEntities: issueWith([]) }, { labels: [label] });
+    expect(known.calls.map((c) => c.tool)).not.toContain("ListIssueLabels");
+    expect(updates(known.calls)[1]).toEqual(add);
+
+    const again = await run({ RetrieveEntities: issueWith([label]) });
+    expect(updates(again.calls)).toEqual([{ issue: { id: ISSUE }, estimate: { points: 3 } }]);
+  });
+
+  it('writes only the label when linearTarget is "none"', async () => {
+    const { res, update } = await run(
+      { ...created, RetrieveEntities: issueWith([]) },
+      { estimation: { strategy: "story_points", linearTarget: "none", enabled: true } },
+      "none",
+    );
+    expect(update()).toEqual({ issue: { id: ISSUE }, labels: [{ type: "add", ids: [EST_3] }] });
+    expect(res).toMatchObject({ ok: true, data: { fieldWritten: null } });
+  });
+
+  it("keeps the points and warns when the label cannot be created", async () => {
+    const denied = {
+      RetrieveEntities: issueWith([]),
+      CreateIssueLabel: new Error("403 forbidden"),
+    };
+    expect((await run(denied)).res).toMatchObject({
+      ok: true,
+      data: { fieldWritten: "estimate", warnings: [expect.stringContaining("est:3")] },
+    });
+    const labelOnly = await run(
+      denied,
+      { estimation: { strategy: "story_points", linearTarget: "none", enabled: true } },
+      "none",
+    );
+    expect(labelOnly.res).toMatchObject({ ok: false, code: "AUTH_ERROR" });
+  });
+
+  it("keeps the code when Linear does not apply a label-only estimate", async () => {
+    const warnings = ["The requested labels were not applied."];
+    const responses = {
+      ...created,
+      RetrieveEntities: issueWith([]),
+      UpdateIssue: (args: Record<string, unknown>) =>
+        args.labels ? { ...(LIVE.UpdateIssue as object), warnings } : LIVE.UpdateIssue,
+    };
+    const labelOnly = await run(
+      responses,
+      { estimation: { strategy: "story_points", linearTarget: "none", enabled: true } },
+      "none",
+    );
+    expect(labelOnly.res).toMatchObject({ ok: false, code: "NOT_APPLICABLE" });
+    expect((await run(responses)).res).toMatchObject({
+      ok: true,
+      data: { warnings: [`Label est:3 was not written: ${warnings[0]}`] },
+    });
+  });
+
+  it("passes on a warning of the points write", async () => {
+    const warnings = ["Something to know."];
+    const { res } = await run({
+      RetrieveEntities: issueWith([{ id: EST_3, name: "est:3" }]),
+      UpdateIssue: { ...(LIVE.UpdateIssue as object), warnings },
+    });
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.data.warnings).toEqual(warnings);
+  });
+
+  it("creates no label in a team with estimates turned off", async () => {
+    const { res, calls } = await run({
+      ...created,
+      RetrieveEntities: issueWith([]),
+      UpdateIssue: mcpError("estimates_off"),
+    });
+    expect(res).toMatchObject({ ok: false, code: "NOT_APPLICABLE" });
+    expect(calls.map((c) => c.tool)).toEqual(["RetrieveEntities", "UpdateIssue"]);
+  });
+
+  it("answers NOT_FOUND for an unknown issue", async () => {
+    const { res } = await run({ RetrieveEntities: mcpFixture("retrieve_none") });
+    expect(res).toMatchObject({ ok: false, code: "NOT_FOUND" });
+  });
+
+  it("calls nothing when estimation is disabled", async () => {
+    const { res, calls } = await run(
+      {},
+      { estimation: { strategy: "story_points", linearTarget: "points", enabled: false } },
+    );
+    expect(res).toMatchObject({ ok: false, code: "NOT_APPLICABLE" });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses an input the strategy cannot normalize", async () => {
+    const { transport, calls } = setup();
+    expect(
+      await transport.taskEstimateSet!({
+        taskId: ISSUE,
+        input: "HUGE",
+        config: { strategy: "t_shirt", linearTarget: "points", sizeMap: { S: 1 } },
+      }),
+    ).toMatchObject({ ok: false });
+    expect(calls.filter((c) => c.tool === "UpdateIssue")).toEqual([]);
+  });
+});
+
+describe("task.sprint.set", () => {
+  const CYCLE = id(701);
+  const ListCycles = {
+    totalCount: 1,
+    page: { offset: 0, count: 1, hasMore: false },
+    cycles: [{ id: CYCLE, name: "Cycle one", number: 12 }],
+  };
+
+  it.each(["Cycle one", "12", CYCLE])("resolves %s to the cycle UUID", async (sprintRef) => {
+    const { transport, update } = setup({ ListCycles });
+    expect(await transport.taskSprintSet!({ taskId: ISSUE, sprintRef })).toEqual({
+      ok: true,
+      data: { previousSprintRef: null, newSprintRef: CYCLE },
+    });
+    expect(update()).toEqual({ issue: { id: ISSUE }, cycle: { id: CYCLE } });
+  });
+
+  it("asks for the team's cycles with their number, and reads every page", async () => {
+    const { transport, calls, update } = setup({
+      ListCycles: (args: Record<string, unknown>) =>
+        args.skip === 1
+          ? ListCycles
+          : { page: { hasMore: true }, cycles: [{ id: id(702), name: "Later", number: 13 }] },
+    });
+    await transport.taskSprintSet!({ taskId: ISSUE, sprintRef: "12" });
+    expect(calls[0].args).toEqual({
+      team: { id: TEAM },
+      limit: 50,
+      select: { id: true, name: true, number: true },
+    });
+    expect(update()?.cycle).toEqual({ id: CYCLE });
+  });
+
+  it.each(["current", "next"])("passes %s through", async (sprintRef) => {
+    const { transport, update } = setup();
+    await transport.taskSprintSet!({ taskId: ISSUE, sprintRef });
+    expect(update()?.cycle).toEqual({ type: sprintRef });
+  });
+
+  it("answers NOT_FOUND for an unknown cycle and writes nothing", async () => {
+    const { transport, update } = setup({ ListCycles: mcpFixture("list_cycles.empty") });
+    expect(await transport.taskSprintSet!({ taskId: ISSUE, sprintRef: "99" })).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(update()).toBeUndefined();
+  });
+
+  it("fails when Linear answers with the issue but did not apply the cycle", async () => {
+    const { transport } = setup({ UpdateIssue: mcpFixture("update_issue.cycle_not_applied") });
+    expect(await transport.taskSprintSet!({ taskId: ISSUE, sprintRef: "current" })).toMatchObject({
+      ok: false,
+      code: "NOT_APPLICABLE",
+      details: { warnings: [expect.stringContaining("was not applied")] },
+    });
+  });
+
+  it("calls nothing when cycles are disabled", async () => {
+    const { transport, calls } = setup({}, { cycles: { enabled: false } });
+    expect(await transport.taskSprintSet!({ taskId: ISSUE, sprintRef: "12" })).toMatchObject({
+      ok: false,
+      code: "NOT_APPLICABLE",
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("error classification", () => {
+  it.each([
+    ["401 unauthorized", "AUTH_ERROR"],
+    ["403 forbidden", "AUTH_ERROR"],
+    ["429 rate limit exceeded", "RATE_LIMITED"],
+    ["Input validation error: Invalid arguments for tool UpdateIssue", "INVALID_REQUEST"],
+    ["socket hang up", "MCP_ERROR"],
+  ])("%s → %s", async (message, code) => {
+    const { transport } = setup({ UpdateIssue: new Error(message) });
+    expect(await transport.taskClose({ taskId: ISSUE })).toMatchObject({ ok: false, code });
+  });
+
+  it("reports a thrown value that is not an Error", async () => {
+    const transport = createLinearTransport({ mcp: () => Promise.reject("boom"), config: CONFIG });
+    expect(await transport.taskClose({ taskId: ISSUE })).toMatchObject({
+      ok: false,
+      code: "MCP_ERROR",
+      details: { message: "boom" },
+    });
+  });
+
+  it("reports an answer without an issue", async () => {
+    const { transport } = setup({ UpdateIssue: { id: ISSUE } });
+    expect(await transport.taskClose({ taskId: ISSUE })).toMatchObject({
+      ok: false,
+      code: "MCP_ERROR",
+    });
   });
 });

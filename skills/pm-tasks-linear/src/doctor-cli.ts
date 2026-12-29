@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // ---------------------------------------------------------------------------
 
 export interface LinearProbe {
-  /** Call Linear MCP list_teams and return team list */
+  /** Look the team up through the Linear MCP; null when it is not there */
   getTeam?: (teamId: string) => Promise<{ id: string; key: string } | null>;
 }
 
@@ -278,7 +278,7 @@ function makeC_LIN_7(probe?: LinearProbe): DoctorCheck {
         return {
           ok: true,
           message:
-            "No Linear probe injected — skipping reachability check. Run from a Claude Code session to verify.",
+            "No Linear probe injected — skipping reachability check. Run it from an agent with the Linear MCP connected to verify.",
         };
       }
 

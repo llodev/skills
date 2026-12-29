@@ -1,21 +1,17 @@
 ---
 name: pm-tasks-linear
 description: >-
-  Linear adapter for the @llodev/pm-tasks-* family. Use when the user mentions
-  Linear, asks to "create Linear issue", "publish to Linear", "log to Linear",
-  "set cycle/sprint", "check sub-issue", or uses --publish-linear; OR for CRUD
-  on existing issues (check sub-issue, close, due-date, assign, comment,
-  estimate, parent, sprint); OR when invoked autonomously with [autonomous] /
-  --auto sentinel. Linear model: issue upsert via save_issue; sub-issues as
-  hierarchy AND checklist mechanism (parentId); states by type (unstarted/
-  started/completed/canceled); cycles = sprints (team-gated); single assignee
-  (set-not-add); labels are replace-set (est: idempotency read-modify-write).
-  MCP: Linear MCP (Streamable-HTTP, OAuth, mcp__linear__ prefix). Modes:
-  paste-ready, MCP publish, autonomous (write-through with allowlist),
-  plan-execution. Implements 10 verbs (task.create, task.move, checklist.check,
-  task.close, task.due-date.set, task.assignee.add, task.comment.add,
-  task.parent.set, task.estimate.set, task.sprint.set). FIRST family adapter to
-  implement task.sprint.set (via cycles). Requires @llodev/pm-tasks-core.
+  Linear adapter for the @llodev/pm-tasks-* family. Turns a plan, bug or feature
+  into Linear issues with sub-issues, and updates existing ones. Use when the user
+  mentions Linear, asks to "create Linear issue", "publish to Linear", "log to
+  Linear", or uses --publish-linear; for CRUD on existing issues (move, close,
+  check sub-issue, due date, assign, comment, estimate, parent, "set cycle",
+  "set sprint"); or when invoked autonomously with [autonomous] / --auto. Modes:
+  paste-ready (no MCP needed), MCP publish (official Linear MCP), autonomous
+  (write-through with allowlist), plan-execution. Implements 10 verbs:
+  task.create, task.move, checklist.check, task.close, task.due-date.set,
+  task.assignee.add, task.comment.add, task.parent.set, task.estimate.set,
+  task.sprint.set. Requires @llodev/pm-tasks-core.
 license: MIT
 metadata:
   version: 1.3.0
@@ -40,263 +36,193 @@ compatibility:
 
 # pm-tasks-linear
 
-Linear adapter for the `@llodev/pm-tasks-*` family. Publishes generic cards as Linear issues and dispatches CRUD verbs through the Linear MCP (`mcp__linear__*` tool prefix).
+Turns the generic card built by `pm-tasks-core` into Linear issues, as paste-ready text or through the Linear MCP, and updates issues that already exist.
 
 ## Routing
 
-| Trigger        | Signal                                              | Path                                     |
-| -------------- | --------------------------------------------------- | ---------------------------------------- |
-| Paste-only     | No MCP, no `.linear.json`                           | Phase 4 only — Markdown issue body       |
-| MCP publish    | Linear MCP connected + `.linear.json` present       | Phase 4 → 5 (create parent + sub-issues) |
-| Autonomous     | `[autonomous]` sentinel or `--auto` flag            | Phase 5b (write-through, no preview)     |
-| CRUD ops       | Verb on existing issue (`LEO-12`, UUID, or URL)     | Phase 6 — jump directly                  |
-| Plan-execution | Plan file path or `--plan-exec` with `.linear.json` | Phase 7 (discover + dispatch)            |
+Pick one mode and read its files completely before the first write.
+
+| Mode           | Trigger                                                                                                    | Path                               | MANDATORY read                                                                                                                                  | Do NOT load                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Paste-only     | "format as Linear issue", no publish intent                                                                | Phases 1–3 (core) → 4, then output | core [`contract.md`](../pm-tasks-core/references/contract.md) (Phases 1–3) and [`generic-card.md`](../pm-tasks-core/references/generic-card.md) | `operations.md`, `mcp-setup.md`                                          |
+| MCP publish    | "publish to Linear", "create Linear issue", `--publish-linear`                                             | Phases 1–3 (core) → 4 → 5          | the paste-only files and [`anti-patterns/linear.md`](anti-patterns/linear.md)                                                                   | core `plan-execution.md`                                                 |
+| CRUD           | a verb on an existing issue: "move ENG-42 to done", "assign cycle 3 to ENG-42"                             | Phase 6                            | [`operations.md`](references/operations.md)                                                                                                     | core `generic-card.md`, or core `contract.md` beyond its result envelope |
+| Plan-execution | plan path (`docs/plans/*.md`) for work in progress, `--plan-exec`, or a plan reference plus `.linear.json` | Phase 7                            | core [`plan-execution.md`](../pm-tasks-core/references/plan-execution.md) and [`operations.md`](references/operations.md)                       | core `generic-card.md`, until an issue is missing                        |
+
+**Autonomous is a modifier, not a fifth mode.** With `[autonomous]` or `--auto` in the prompt, or `LLODEV_PM_TASKS_AUTONOMOUS=1`, keep the mode above, apply Phase 5b, and also read [`operations.md`](references/operations.md), [`autonomous.md`](references/autonomous.md), and core [`autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md) and [`audit-log-format.md`](../pm-tasks-core/references/audit-log-format.md). Without one of those signals every write needs a yes from the user, CRUD included. Never infer it.
+
+Three conditional files: [`estimation.md`](references/estimation.md) only for an estimate, [`mcp-setup.md`](references/mcp-setup.md) only when no Linear MCP tool is available, and core [`attribution.md`](../pm-tasks-core/references/attribution.md) only when `config.attribution.enabled` is `true`.
 
 ## Linear model
 
-Linear issues have:
+Where Linear differs from what the card, or another tracker, suggests:
 
-- **Title** (required; aim for ≤80 chars for board readability).
-- **Description** (Markdown; MCP instructions require **literal newlines** — not `\n` escape sequences).
-- **State** — resolved by **type string** (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate`). States are team-scoped and stored in `.linear.json`. **NEVER match by state name** — names are locale-dependent and change with team customization.
-- **Sub-issues** — `save_issue` with `parentId` = parent issue id. Arbitrary depth (unlike Jira's one-level Subtask). Sub-issues are both the **hierarchy mechanism** and the **checklist mechanism** (see Phase 4).
-- **Cycles** — Linear's sprint primitive. Team-gated (`config.cycles.enabled`). Resolved by name/number/id via `list_cycles`. `task.sprint.set` returns `NOT_APPLICABLE` when cycles are disabled.
-- **Single assignee** — `save_issue { assignee }`. Set-not-add — Linear supports only one assignee. Accepts id, name, email, or `"me"`.
-- **Labels** — **replace-set**: any label write overwrites the full label array. The transport always reads current labels, strips `est:*`, merges, and writes the complete set (read-modify-write). Never write labels without reading first.
-- **Identifiers** — `TEAMKEY-N` (e.g. `LEO-1`) or UUID are interchangeable on all MCP tools.
+- **A checklist item is a sub-issue.** Linear has no checklist. `- [ ]` in a description is only text, with no state that a verb can change.
+- **The key is not the id.** `ENG-42` and URLs work for reading. Writes take the UUID only.
+- **A state belongs to a team, and its type is what is stable.** Names are renamed and translated. `started` is not.
+- **One assignee.** `task.assignee.add` replaces the current one.
+- **A cycle is a sprint, and a team can have cycles turned off.** So can estimates.
+- **Linear records the facts.** `startedAt` and `completedAt` are set by the state change. `dueDate` is the plan.
 
-**MCP transport:** Linear MCP at Streamable-HTTP (`https://mcp.linear.app/mcp`). The MCP handles OAuth — the adapter never sees tokens. All tools use the prefix `mcp__linear__`.
+## Before you write, ask
 
-**`save_issue` upsert:** 8 of 10 verbs collapse onto `save_issue`. When `id` is present → update. When `id` is absent → create. Omitting `id` silently creates a new issue — always pass `id` on updates.
+- **Is each item worth an issue of its own?** Every sub-issue shows up on the board, in cycle counts and in notifications. Steps that nobody will track alone stay as a list in the description.
+- **Parent or leaf?** With sub-issues, put the estimate on the leaves only. A parent estimate on top counts the same work twice in the cycle.
+- **Does this team use the field?** Check `cycles.enabled` and `estimation.enabled` before promising a sprint or points.
+- **Is this date a plan or a fact?** Overwriting `dueDate` at close erases the comparison with `completedAt`.
+- **Would running this twice create it twice?** Linear does not deduplicate. When the caller gives a `clientToken`, end the description with `[ct:<token>]`, and before `task.create` look for an issue that already has it.
 
 ## Phase 4 — Linear formatting
 
-Apply the generic card from core's [`../pm-tasks-core/references/generic-card.md`](../pm-tasks-core/references/generic-card.md). Then map to Linear:
+| Generic card           | Linear                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| Title                  | `title`, up to about 80 characters so that the board shows it whole                         |
+| Sections               | Markdown headings in `description`, with real line breaks, not `\n` typed as text           |
+| Checklist items        | sub-issues, one per item                                                                    |
+| Verification checklist | a list in the parent description. Its commands are not work to track                        |
+| Timeline estimate      | a table in the parent description                                                           |
+| Labels                 | `labels`, resolved through `.linear.json` `labels[]`. Do not invent one: drop it and say so |
+| Due date               | `dueDate`, date only                                                                        |
+| Assignee               | UUID from `.linear.json` `members[]`                                                        |
+| Effort                 | `estimate` in points, when `estimation.enabled` and `linearTarget` is `"points"`            |
 
-- Title → issue `title`.
-- Sections of the generic card → Markdown headings in `description` (literal newlines, per MCP instructions).
-- Labels → resolve by name from `config.labels[]`; pass through raw strings otherwise.
-- Due date → `dueDate` (YYYY-MM-DD; sliced from ISO 8601). Native Linear field; typed in the transport (`src/transport-linear.ts` `taskCreate`) — see [`references/operations.md`](references/operations.md) § Temporal handling.
-- Assignee → `save_issue { assignee }` by id/name/email/`"me"`. Single-assignee set.
-- Estimate → `save_issue { estimate }` (numeric points) when `estimation.enabled` and `linearTarget === "points"`.
-- **Checklists → sub-issues (M3 resolution):** The core `task.create` contract carries no `items[]`. During Phase 5 MCP publish, the SKILL orchestrates child creation: for each checklist item in the generic card, call `save_issue` with `parentId` = the created parent issue's id. This is the doc-layer resolution — Linear has no native checklist, so checklist items become **sub-issues**. `checklist.check` later moves the sub-issue to a completed-type state via `save_issue { id: subIssueId, state: <completed-type-id> }`.
+Core's `scope` decides the split: `one-card-per-phase` gives one parent issue per phase, `parent+children` one parent for the whole plan with the phases as sub-issues, and `single-card` one issue with the phases as headings and no sub-issues.
+
+**Paste output:** Linear turns pasted Markdown into a description, not into sub-issues. Give the title, then the description, then the sub-issue titles as a separate plain list, one per line, so that the user can paste them as sub-issues:
+
+```markdown
+**Title:** Parse generics
+
+**Description:**
+
+## Goal
+
+…
+
+**Sub-issues (paste as separate issues):**
+
+Read type parameters
+Resolve nested types
+```
 
 ## Phase 5 — MCP publish
 
-**Prerequisites:** Linear MCP connected in your agent.
+Tool names use the prefix of the server's registered name, normally `mcp__linear__`. Related entities are always objects, never plain strings.
 
-- **Claude Code**: `claude mcp add linear -s project -- npx -y @linear/mcp-server` (or follow [Linear's MCP setup guide](https://linear.app/docs/mcp)), then approve the OAuth flow.
-- **Cursor / Windsurf / Cline / Roo Code**: add an MCP entry pointing at `https://mcp.linear.app/mcp`.
-- **Codex**: add `[mcp_servers.linear]` in `~/.codex/config.toml`.
+1. **Read `.linear.json`** in full. Every id comes from it, or from a read when it is stale.
+2. **Resolve** the state, the labels, the assignee and the project.
+3. **Preview** the parent and every sub-issue with their fields, and wait for a yes. Nothing is written before it.
+4. **Create the parent** with `CreateIssue`:
 
-In Claude Code, verify with `claude mcp list` — `linear` should appear as authenticated.
+   ```json
+   {
+     "team": { "id": "<teamId>" },
+     "title": "Parse generics",
+     "description": "## Goal\n…",
+     "project": { "id": "<defaultProjectId>" },
+     "assignee": { "id": "<userId>" },
+     "labels": [{ "id": "<labelId>" }],
+     "dueDate": { "date": "2027-01-15" }
+   }
+   ```
 
-Strict order: 5.1 read `.linear.json` → 5.2 resolve labels/members/states → 5.3 preview & approval → 5.4 publish → 5.5 error handling.
+   The answer is `{ "issue": { "id", "title", "identifier" } }`. Keep `id`: every later write needs it.
 
-MCP publish sequence:
+5. **Create the sub-issues,** one call each, with `"parent": { "id": "<parent id>" }` and their own fields.
+6. **Check, then report.** Read `warnings` in each answer, get the URLs with `RetrieveEntities` (at most 10 entities per call, `selectByType: { "Issue": { "url": true } }`), and list parent and sub-issues as links.
 
-1. **Config discovery** — `requireConfig` loads `.linear.json` (see § Config for lookup order). Extract `team.id`, `states[]`, `labels[]`, `members[]`.
-2. **Resolve** — match label names to ids from `config.labels[]`; resolve assignee from `config.members[]` or pass-through; resolve target state from `config.states[]` by type.
-3. **Preview & approval** — show title, description excerpt, labels, assignee, estimate.
-4. **Publish** — `save_issue` (no id) → parent issue. Then one `save_issue` per checklist item with `parentId` = created id.
-5. **Confirm** — display issue identifier (`LEO-N`) + URL and each sub-issue identifier.
-6. **Error handling** — on MCP error, surface the raw error; no partial-commit guarantees (sub-issue creates are individual calls).
+Attribution, when enabled: append `descriptionFooter` to the description. Comments get `commentPrefix`, or `autonomousCommentPrefix` in autonomous mode.
 
-### Attribution (opt-in)
+### When a write does not work
 
-Before calling `save_issue`, read `config.attribution`. If `enabled === true`, append the `descriptionFooter` returned by `getAttribution()` to the end of `description`, and prefix comments with `commentPrefix`. In autonomous mode (`[autonomous]` sentinel), the `commentPrefix` automatically becomes the `autonomousCommentPrefix`. See [references/attribution.md in pm-tasks-core](../pm-tasks-core/references/attribution.md).
+| You see                                              | Cause                                            | Do                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| an `issue` **and** `warnings` with "was not applied" | the team does not use that field, such as cycles | the write failed: say which field was dropped                                       |
+| `issue.id: Invalid UUID`                             | a key or URL sent to a write                     | read the issue with `RetrieveEntities`, then send its `id`                          |
+| `Could not find or access the referenced …`          | wrong id, or signed in to another workspace      | check the link, then `ListTeams`; a retry gives the same answer                     |
+| `RetrieveEntities` answers `entities: []`            | no such issue                                    | `NOT_FOUND`; do not create it instead                                               |
+| `has no active "…" status`                           | state name from another team or language         | use a `states[]` id, or `{ "type": "started" }`                                     |
+| `has estimates turned off`                           | team setting                                     | create or update without `estimate`, and say so                                     |
+| one sub-issue fails, the parent exists               | calls are independent                            | keep what was created, resend only that one, and name it                            |
+| timeout on a create                                  | the issue may exist                              | search for the title before sending it again                                        |
+| no Linear tool available                             | MCP not connected                                | offer the paste output now, and [`mcp-setup.md`](references/mcp-setup.md) for later |
 
 ## Phase 5b — Autonomous
 
-Skip 5.3 preview & approval. Apply the autonomous-mode contract from [`../pm-tasks-core/references/autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md). Audit log entries per [`../pm-tasks-core/references/audit-log-format.md`](../pm-tasks-core/references/audit-log-format.md).
+Skip step 3 (the preview). Before the first write, check the config; on a failed check, write nothing and return the code:
 
-Linear-specific autonomous scope: `autonomous.scope.teams` must list the target team id from `.linear.json`. Issue state transitions must be to types reachable from the current workflow (`config.states[]` is the allowlist). See [`references/autonomous.md`](references/autonomous.md).
+| Check                                                                                   | Code when it fails    |
+| --------------------------------------------------------------------------------------- | --------------------- |
+| `autonomous` exists and `autonomous.enabled` is `true`                                  | `INVALID_CONFIG`      |
+| the verb is not banned by core, such as `task.delete` or `task.rename`                  | `FORBIDDEN_VERB`      |
+| the verb is in `autonomous.allow`                                                       | `ALLOWLIST_VIOLATION` |
+| the team, and the project when `scope.projects` is not empty, are in `autonomous.scope` | `OUT_OF_SCOPE`        |
 
-### Continuous operation in multi-task loops
+Stay under `autonomous.rateLimit`, else stop with `RATE_LIMITED`. After each write, append one entry to the audit log and return the result envelope as JSON.
 
-Mandatory when the controller executes a plan with multiple tasks autonomously. Mirror each task transition on the corresponding Linear issue in real time — NEVER batch state updates at end-of-loop. See [`../pm-tasks-core/references/autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md) § **Continuous operation across multi-task loops**.
+`init` writes every verb to `allow` but leaves `enabled: false`; only the user turns it on. Never edit `autonomous` yourself.
 
-Linear-specific verb mapping:
+In a multi-task loop, mirror each transition **when it happens**, never in a batch at the end:
 
-| Transition        | Canonical verb + MCP call(s)                                                                                                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Task started      | `task.move` → `save_issue { id, state }` (type `started`)                                                                                                                           |
-| Task completed    | `task.close` → `save_issue { id, state }` (type `completed`)                                                                                                                        |
-| Sub-issue checked | `checklist.check` → `save_issue { id: subIssueId, state }` (type `completed`) (idempotent)                                                                                          |
-| Task failed       | `task.comment.add` → `save_comment { issueId, body }` with failure mode + `task.assignee.add` to reassign for human escalation. Do NOT call `task.move(_, "done")` or `task.close`. |
+| Transition    | Calls, in this order                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Task start    | `task.move(_, "wip")`. Linear sets `startedAt`                                                                                                                                       |
+| Step complete | `checklist.check` on the sub-issue                                                                                                                                                   |
+| Task complete | `task.comment.add` with the commit SHA and branch → `task.close`, which in Linear is also the move to `"done"`. Leave `dueDate` as it is                                             |
+| Task failed   | `task.comment.add` with the failure mode. Assign someone only when the caller names the person: it replaces the current assignee. Do NOT call `task.move(_, "done")` or `task.close` |
 
-**Close/start preserve the plan (lifecycle fidelity):** Linear auto-stamps `startedAt` when `task.move` enters a `started` state and `completedAt` when `task.close` enters a `completed` state — both are the real timestamps. Leave `dueDate` = the original plan; never overwrite it at close. No extra calls: start/close fidelity is already native. See [`references/operations.md`](references/operations.md) § Temporal handling and [`../pm-tasks-core/references/lifecycle-fidelity.md`](../pm-tasks-core/references/lifecycle-fidelity.md).
+To audit what an agent did, read `QueryIssueActivity`; `RetrieveEntities` shows only the current values.
 
-**Linear note:** `get_issue` returns current state but not the full changelog. Verify lifecycle in the Linear UI activity feed when auditing.
+## Phase 6 — CRUD on existing issues
 
-## Phase 6 — CRUD operations (existing issues)
+State the issue, by title and link, and the change in one line, and wait for a yes (autonomous: Phase 5b instead). Skip the write when the issue is already in the requested state.
 
-For verbs other than `task.create`, jump directly to the operation.
+Resolve `<task-ref>` from a URL, a key (`ENG-42`) or a UUID. For the first two, `RetrieveEntities` gives the UUID. A title that matches several issues is `REF_NOT_RESOLVED`: list the candidates and ask.
 
-> **MANDATORY READ:** [`references/operations.md`](references/operations.md) — full verb → MCP tool mapping, `<task-ref>` resolution, error codes, and idempotency rules.
+| Verb                | Call          | Fields beside `issue: { id }`, or arguments                                                    |
+| ------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `task.create`       | `CreateIssue` | Phase 5                                                                                        |
+| `task.move`         | `UpdateIssue` | `state: { id }`: `open` → `unstarted`, `wip` → `started`, `done` → `completed`                 |
+| `checklist.check`   | `UpdateIssue` | `state: { id }`, on the **sub-issue** UUID                                                     |
+| `task.close`        | `UpdateIssue` | `state: { id }` of type `completed`                                                            |
+| `task.due-date.set` | `UpdateIssue` | `dueDate: { date }`, or `null` to clear (MCP only; the typed runtime does not clear)           |
+| `task.assignee.add` | `UpdateIssue` | `assignee: { id }`, a UUID. For "me", `GetCurrentUser` first                                   |
+| `task.comment.add`  | `PostComment` | `body`, `target: { type: "Issue", id }`                                                        |
+| `task.parent.set`   | `UpdateIssue` | `parent: { id }`, or `null` to detach                                                          |
+| `task.estimate.set` | `UpdateIssue` | `estimate: { points }`, then the `est:` label, see [`estimation.md`](references/estimation.md) |
+| `task.sprint.set`   | `UpdateIssue` | `cycle: { id }`, `{ type: "current" }` or `{ type: "next" }`                                   |
 
-Verb → MCP tool mapping summary:
+`labels` in `UpdateIssue` is a list of operations, `[{ "type": "add", "ids": ["<labelId>"] }]`; labels you do not name stay. Every verb returns the core [result envelope](../pm-tasks-core/references/contract.md); the `details` per verb are in [`operations.md`](references/operations.md).
 
-| Core verb           | Linear MCP tool                                         | Notes                                                                                                       |
-| ------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `task.create`       | `save_issue` (no id)                                    | `title`+`team` required; `project: config.defaultProjectId` when set; sub-issues via `parentId` per Phase 5 |
-| `task.move`         | `save_issue` (id + state)                               | Resolve state by type: `open`→`unstarted`, `wip`→`started`, `done`→`completed`                              |
-| `checklist.check`   | `save_issue` (sub-issue id + state)                     | `req.itemId` = sub-issue id; check = type `completed`; uncheck = type `unstarted`                           |
-| `task.close`        | `save_issue` (id + state)                               | Type `completed`; cancel = type `canceled`                                                                  |
-| `task.due-date.set` | `save_issue` (id + dueDate)                             | `YYYY-MM-DD` sliced from ISO 8601                                                                           |
-| `task.assignee.add` | `save_issue` (id + assignee)                            | Single-assignee set-not-add; accepts id/name/email/`"me"`                                                   |
-| `task.comment.add`  | `save_comment` (issueId + body)                         | Markdown, literal newlines; apply attribution prefix if enabled                                             |
-| `task.parent.set`   | `save_issue` (id + parentId)                            | Arbitrary depth; `null` parentId detaches                                                                   |
-| `task.estimate.set` | `get_issue` (labels) → `save_issue` (estimate + labels) | Read-modify-write label merge; see § Estimation below                                                       |
-| `task.sprint.set`   | `list_cycles` → `save_issue` (id + cycle)               | Team-gated; see § Sprint below                                                                              |
+## Phase 7 — Plan-execution
 
-`<task-ref>` resolution: Linear permalink (`https://linear.app/team/issue/LEO-12`) → bare identifier (`LEO-12`) → UUID → alias from `.linear.json` `taskAliases[]`.
+Match the plan's H3 headings against the open issues in scope, by exact and case-sensitive title, and return `{ found, missing, ambiguous }`. Code can use `requireConfig` and `discoverPlanTasks` from `@llodev/pm-tasks-core/plan-execution`; without code, apply the same rule by reading. List them with `ListIssues`, `view: { type: "Team", teamId, facet: "all" }`, `limit: 50`, and repeat with `skip` while `page.hasMore` is `true`. Drop the issues whose state type is `completed`, `canceled` or `duplicate`. The default is 25, and an issue left on a later page looks `missing` and gets created twice.
 
-### Estimation (task.estimate.set detail)
+The **calling agent** decides what to do with each bucket and owns the task loop; this skill only runs the verbs it asks for.
 
-> **MANDATORY READ:** [`references/estimation.md`](references/estimation.md)
+## NEVER
 
-Estimation records **effort** — never a calendar deadline. The request carries `{ taskId, input: EstimateInput, config: EstimationConfig }`.
+The ones that cost the most. The full list is in [`anti-patterns/linear.md`](anti-patterns/linear.md).
 
-Flow:
-
-1. `normalizeEstimate(req.input, req.config)` (core helper, never throws) → `NormalizedEstimate`.
-2. Guard: if `config.estimation.linearTarget === "points"` and `n.points` is `null` → return `INVALID_REQUEST` with hint to pick a point-based strategy or set `linearTarget: "none"` and re-run `pm-tasks-linear init`.
-3. Guard: if `config.estimation.enabled === false` → return `NOT_APPLICABLE`.
-4. `get_issue({ id: taskId })` — read current labels (Linear `labels` is a replace-set).
-5. Strip all prior `est:*` labels; append `est:<slug>` where `slug = slugify(normalized.humanReadable)`.
-6. If `est:<slug>` label does not exist in `config.labels[]` → create via `create_issue_label { name, teamId }` (create-on-demand, M1).
-7. Build native field patch: `linearTarget === "points"` → `estimate: n.points`; `linearTarget === "none"` → no native field.
-8. `save_issue({ id: taskId, ...nativeFieldPatch, labels: mergedIds })` — ONE call.
-9. Return `{ ok: true, data: { normalized, fieldWritten } }`.
-
-The `est:<slug>` label is the durable human-readable record. Labels are plain strings: robust, idempotent, searchable.
-
-### Sprint (task.sprint.set detail)
-
-> **Note:** Linear is the FIRST pm-tasks family adapter to implement `task.sprint.set`.
-
-Cycles are Linear's sprint primitive. They are **team-gated** — not all teams use cycles.
-
-Flow:
-
-1. Guard: `config.cycles.enabled === false` → return `NOT_APPLICABLE` with `{ reason: "cycles_disabled" }`.
-2. `list_cycles({ teamId })` — fetch all cycles for the team.
-3. Match `req.sprintRef` against `cycle.id` (exact), `cycle.name` (exact), or `String(cycle.number)` (exact). If no match, pass `req.sprintRef` directly as `cycle` (may be a raw UUID).
-4. `save_issue({ id: req.taskId, cycle: cycleId })`.
-5. Return `{ ok: true, data: { previousSprintRef: null, newSprintRef: cycleId } }`.
-
-If `config.cycles.enabled` is true but no cycles exist yet on the team, step 2 returns an empty list and step 4 will likely fail at the MCP layer. Surface the raw error.
-
-## Phase 7 — Plan-execution mode
-
-When the calling agent passes a plan reference (a path to a markdown plan file, a plan slug, or an explicit list of expected issue titles), this skill loads `.linear.json` via `requireConfig` and uses `discoverPlanTasks` (from `@llodev/pm-tasks-core`) to triage which tasks in the plan already exist as Linear issues in scope. The skill returns `{ found, missing, ambiguous }` — the **calling agent** decides how to act on each bucket (create missing issues via Phase 4 + 5; disambiguate by picking the right ambiguous issue; proceed with existing).
-
-The skill does **not** assume any particular implementation strategy. It does not drive the calling agent's task loop, does not depend on any specific orchestration framework. When the calling agent finishes a task and asks the skill to record progress, it invokes the standard verbs (`task.move`, `checklist.check`, `task.comment.add`, `task.close`) directly — the same path used by Phase 5b autonomous mode.
-
-Full contract: [`skills/pm-tasks-core/references/plan-execution.md`](../pm-tasks-core/references/plan-execution.md). Linear note: use `list_issues` with team + title filters for scope queries.
-
-## Result envelope
-
-Every verb returns the core contract shape (see [`../pm-tasks-core/references/contract.md`](../pm-tasks-core/references/contract.md) § Result envelope):
-
-```json
-{
-  "ok": true,
-  "verb": "task.create",
-  "tool": "linear",
-  "ref": { "id": "LEO-42", "url": "https://linear.app/team/issue/LEO-42", "alias": null },
-  "details": {}
-}
-```
-
-Linear-specific `details` per verb:
-
-| Verb                | `details` fields                                                       |
-| ------------------- | ---------------------------------------------------------------------- |
-| `task.create`       | `{ id: "LEO-42", url?: string }`                                       |
-| `task.move`         | `{ previousListOrSectionId: null, newListOrSectionId: "<stateId>" }`   |
-| `checklist.check`   | `{ previousState, newState }` (`"complete"` / `"incomplete"`)          |
-| `task.close`        | `{ closed: true, movedToListOrSectionId: "<stateId>" }`                |
-| `task.due-date.set` | `{ previousDueAt: null, newDueAt: "YYYY-MM-DD" }`                      |
-| `task.assignee.add` | `{ added: true, currentAssigneeIds: ["<userId>"] }`                    |
-| `task.comment.add`  | `{ commentId: "<id>", postedAt: "<ISO8601>" }`                         |
-| `task.parent.set`   | `{ previousParentId: null, newParentId: "<issueId or null>" }`         |
-| `task.estimate.set` | `{ normalized: NormalizedEstimate, fieldWritten: "estimate" or null }` |
-| `task.sprint.set`   | `{ previousSprintRef: null, newSprintRef: "<cycleId>" }`               |
-
-On failure: `{ ok: false, code: "<CODE>", details: { message, ... } }`. Stable error codes: `UNSUPPORTED_VERB`, `INVALID_REQUEST`, `NOT_APPLICABLE`, `NOT_FOUND`, `AUTH_ERROR`, `RATE_LIMITED`, `MCP_ERROR`. `NOT_APPLICABLE` is returned for `task.sprint.set` when cycles are disabled, and for `task.estimate.set` when estimation is disabled.
-
-## Anti-patterns
-
-> **MANDATORY READ:** [`anti-patterns/linear.md`](anti-patterns/linear.md)
-
-Key rules (do not violate):
-
-- NEVER write labels without reading first (replace-set — overwrites everything).
-- NEVER fake checklists with `- [ ]` in description — use sub-issues.
-- NEVER hard-code state names — resolve by type.
-- NEVER omit `id` when updating — silently creates a duplicate.
-- NEVER assume cycles exist on a team.
-
-## Standalone fallback
-
-If `@llodev/pm-tasks-core` is not installed: ask the user for minimum input (title + sub-issue names) and produce a paste-ready Linear issue body from this content alone. Quality is degraded — no scope/audience/fidelity inference. Print: _"Install `@llodev/pm-tasks-core` for the full flow."_
+- **NEVER** report success because an `issue` came back. **Why:** a skipped field arrives as a `warnings` entry in a normal answer.
+- **NEVER** send a state by its display name. **Why:** teams rename and translate states; the type and the id survive.
+- **NEVER** write checklist items as `- [ ]` in the description. **Why:** `checklist.check` has nothing to change there.
+- **NEVER** set `dueDate` to the completion day. **Why:** it destroys the planned date, and `completedAt` already has the real one.
+- **NEVER** create a label because a card mentions it. **Why:** labels are shared by the whole team. Only the `est:` label is created on demand.
 
 ## Config
 
-Lookup order: `<git-root>/.linear.json` → `~/.config/llodev/pm-tasks/linear.json` → abort with init instructions. Schema: [`schemas/config.json`](schemas/config.json). Secrets NEVER in JSON — Linear MCP handles OAuth; `init` uses `LINEAR_API_KEY` (env only) for standalone GraphQL discovery.
-
-> **Narration language.** When `.linear.json` sets `locale`, agent-authored narration — comments the agent writes, autonomous commit/PR copy, code comments — MUST use it. The plan's language still governs issue title/description/checklist text. `pm-tasks-core-doctor` `C-LANG-1` warns if unset or set to a locale with no installed i18n bundle. See pm-tasks-core § Narration language.
-
-Key fields written by `init`:
-
-- `team` — `{ id, key, name }`.
-- `states` — `[{ id, name, type }]` (move/close targets, scoped to team; `type` is the stable reference).
-- `labels` — `[{ id, name }]` (workspace-level label registry).
-- `members` — `[{ id, name, email, alias? }]`.
-- `estimation` — `{ strategy, linearTarget: "points"|"none", enabled, scale? }`.
-- `cycles` — `{ enabled }` (gate for `task.sprint.set`).
-- `projects` — `[{ id, name }]` (OPTIONAL; workspace projects discovered at init).
-- `defaultProjectId` — OPTIONAL string; id from `projects[]`. When set, `task.create` files the new issue into this project automatically.
-- `locale` — chosen at init; used for narration.
-- `attribution` — opt-in block; see core attribution reference.
-- `autonomous` — `{ enabled, allow[], scope: { teams[], projects[] }, rateLimit, auditLog }`.
-
-## Init
-
-```
-npx @llodev/pm-tasks-linear init
-```
-
-See [`../pm-tasks-core/references/init-ux.md`](../pm-tasks-core/references/init-ux.md) for the shared flow. Two discovery paths:
-
-**MCP-driven (default, recommended):** Requires the Linear MCP connected in your agent session.
-
-- `list_teams` — select team (`key` + `name`).
-- `list_issue_statuses { team }` — discover states (move/close targets) with their stable `type`.
-- `list_issue_labels` — workspace-level label registry.
-- `list_users` — member roster (id/name/email).
-- `get_team { query }` — team settings (`cyclesEnabled`, `issueEstimationType`).
-- `list_cycles { teamId }` — confirm cycles are available.
-- `list_projects { team }` — workspace projects (stored in `config.projects[]`; optional default prompt).
-
-**GraphQL standalone:** For environments where MCP is not available. Set `LINEAR_API_KEY` in env (personal API key — no Bearer prefix needed). The init script queries the Linear GraphQL API at `https://api.linear.app/graphql` directly for the same discovery (uses `{ projects { nodes { id name } } }` for projects).
+Lookup: `<git-root>/.linear.json`, then `~/.config/llodev/pm-tasks/linear.json`, else ask the user to run `init` and offer the paste output meanwhile. Schema: [`schemas/config.json`](schemas/config.json).
 
 ```bash
-export LINEAR_API_KEY=lin_api_...
-npx @llodev/pm-tasks-linear init
+npx @llodev/pm-tasks-linear init            # discover the team and write the config
+npx @llodev/pm-tasks-linear init --doctor   # check an existing config
 ```
 
-> [!IMPORTANT]
-> The API key is **only** used by `init` to discover team metadata. The MCP uses OAuth — never put the key in `.linear.json`.
+The command needs `LINEAR_API_KEY` in the environment, and uses it only to read the team. **Never** put the key in `.linear.json`. Without a key, an agent with the MCP can read the same data (`ListTeams`, the team's `issueStates`, `ListIssueLabels`, `ListUsers`) and write the file by the schema, after showing it to the user.
 
-Pass `--doctor` to run workspace health checks:
+When `locale` is set, comments and commit or PR text use it. Title, description and sub-issues keep the plan's language.
 
-```sh
-npx @llodev/pm-tasks-linear init --doctor
-```
+## Standalone fallback
 
-Doctor checks (C-LIN-*): config present and valid, team resolvable, states cover at least one `completed`-type, estimation/cycles flags coherent, autonomous scope sane, project ids consistent (`C-LIN-8`: `defaultProjectId` and `autonomous.scope.projects` ids must all appear in `projects[]`).
-
-The init prompt prints the absolute path it will write to, so you always see exactly where the file goes. Walk through the prompts and pick local (`./.linear.json`, recommended, committable) or global (`~/.config/llodev/pm-tasks/linear.json`).
+Without `@llodev/pm-tasks-core`: ask for a title and the sub-issue names, produce the paste-ready issue from them, and print _"Install `@llodev/pm-tasks-core` for the full flow."_

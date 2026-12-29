@@ -30,10 +30,10 @@
     "notes": "v1.4.0 (Node 24 floor + self-contained published content): wording-only SKILL.md change — internal roadmap codes (F2/F3/F7) dropped from the description, the sprint note and both verb tables, and the 'roadmapped for v1.12.0' promise replaced by a plain statement that sprint/capacity planning is not available through this adapter. No guidance added or removed (D1 17, D2 13, D3 12, D4 15, D5 12, D6 13, D7 9, D8 13 = 104/120). Δ 0 vs 87; re-affirmed so the CI skill-judge gate passes without SKIP_SKILL_JUDGE_GATE."
   },
   "skills/pm-tasks-linear/SKILL.md": {
-    "score": 85,
-    "version": "1.2.0",
-    "capturedAt": "2026-08-01",
-    "notes": "v1.2.0 (U1 language-respect): added § Narration language banner (agent narration follows .linear.json `locale`; issue content follows the plan; C-LANG-1 warns on unset/no-bundle — sole locale guard since linear's locale has no schema enum). Δ+1 vs 84 (completeness gain, within mature-adapter band). Ratcheted so the CI skill-judge baseline gate passes without SKIP_SKILL_JUDGE_GATE."
+    "score": 88,
+    "version": "1.4.0",
+    "capturedAt": "2026-12-29",
+    "notes": "v1.4.0 (current Linear MCP): SKILL.md rewritten around modes with MANDATORY and Do NOT load columns, questions to ask before a write, a table of failures, autonomous checks with their codes, and the new tool names. Scored by an independent evaluator at 1635f91: D1 16, D2 13, D3 13, D4 14, D5 13, D6 14, D7 9, D8 13 = 105/120 (87.5%, rounded to 88). First pass of the same evaluator on the rewrite was 102/120 (85). Delta +3 vs 85, so the baseline is ratcheted."
   },
   "skills/pm-tasks-monday/SKILL.md": {
     "score": 29,

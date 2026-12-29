@@ -51,10 +51,19 @@
     "totalRaw": 87
   },
   "skills/pm-tasks-linear/SKILL.md": {
-    "dimensionScores": {},
+    "dimensionScores": {
+      "D1": 16,
+      "D2": 13,
+      "D3": 13,
+      "D4": 14,
+      "D5": 13,
+      "D6": 14,
+      "D7": 9,
+      "D8": 13
+    },
     "rubricChecksum": "manual",
     "rubricVersion": "v1",
-    "totalRaw": 85
+    "totalRaw": 88
   },
   "skills/pm-tasks-monday/SKILL.md": {
     "dimensionScores": {},

@@ -1,0 +1,7 @@
+{
+  "unknown_team": "Could not find or access the referenced Team (key: ZZZZ). It may not exist, or your current permissions may not allow access to it.",
+  "unknown_issue": "Could not find or access the referenced Issue (00000000-0000-4000-8000-000000000404). It may not exist, or your current permissions may not allow access to it.",
+  "invalid_uuid": "Input validation error: Invalid arguments for tool UpdateIssue: issue.id: Invalid UUID",
+  "unknown_state": "The Sample Team team has no active \"No Such State\" status. Use SuggestIssueProperties to see valid statuses. If the user asked for an unavailable status, tell them and offer valid ones; otherwise pick one or omit `state`.",
+  "estimates_off": "The Sample Team team has estimates turned off, so its issues can't have an estimate. Leave the estimate out. If the user asked for this estimate, tell them the team has estimates turned off."
+}

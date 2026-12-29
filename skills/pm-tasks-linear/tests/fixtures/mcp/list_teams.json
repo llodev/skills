@@ -1,0 +1,19 @@
+{
+  "totalCount": 1,
+  "page": {
+    "offset": 0,
+    "count": 1,
+    "hasMore": false
+  },
+  "teams": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Sample Team",
+      "key": "ENG",
+      "icon": "Modem",
+      "timezone": "America/Sao_Paulo",
+      "private": false,
+      "retired": false
+    }
+  ]
+}
