@@ -16,7 +16,7 @@ description: >-
   task.comment.add). Requires @llodev/pm-tasks-core installed.
 license: MIT
 metadata:
-  version: 1.12.0
+  version: 1.12.1
   tags:
     - agent-skill
     - asana
