@@ -31,9 +31,11 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Jira. Authoritative formatting + 
 
 **NEVER** overwrite `duedate` when closing a Jira issue. **Why:** Jira auto-stamps `resolutiondate` on transition to the `done` category — that is the actual completion. `duedate` must stay = the original plan so the board shows planned-vs-actual. Overwriting it destroys the plan and duplicates what `resolutiondate` already records. (Contrast Trello, which HAS no auto timestamp and therefore does overwrite — do not carry that rule across adapters.) See [`../references/operations.md`](../references/operations.md) § Temporal handling.
 
-**NEVER use the SSE transport endpoint for Atlassian MCP.** The SSE endpoint (`/events`) was retired 2026-06-30. Configure the Streamable-HTTP endpoint: `https://mcp.atlassian.com/v1/mcp`. The `mcp__atlassian__*` tool names and arguments are unchanged.
+**NEVER configure the SSE endpoint (`/v1/sse`).** Atlassian ended its support after 2026-06-30. Use `https://mcp.atlassian.com/v2/mcp`.
 
-**NEVER call `task.sprint.set`.** It is not in the adapter's manifest. The Atlassian MCP exposes no agile/sprint API. The core factory returns `UNSUPPORTED_VERB`. Sprint management is out of scope for v1.x; roadmapped for v1.12.0.
+**NEVER copy v1 arguments into a v2 tool.** `createJiraIssue` exists in both, but v2 takes `issueType` where v1 takes `issueTypeName`. Read the input schema the server offers; see [`../references/mcp-setup.md`](../references/mcp-setup.md).
+
+**NEVER call `task.sprint.set`.** It is not in the adapter's manifest, so the runtime returns `UNSUPPORTED_VERB`.
 
 **NEVER send `req.parentId` as anything other than a valid Jira issue key** for `task.parent.set`. The transport validates the format (`/^[A-Z][A-Z0-9]+-\d+$/`) and returns `INVALID_REQUEST` with a hint if it fails. Passing a GID, UUID, or display name will be rejected before any MCP call.
 

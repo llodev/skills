@@ -14,7 +14,7 @@ description: >-
   Implements 9 verbs (task.create, task.move, checklist.check, task.close,
   task.due-date.set, task.assignee.add, task.comment.add, task.parent.set,
   task.estimate.set) from skills/pm-tasks-core/references/contract.md.
-  task.sprint.set is NOT supported — Atlassian MCP exposes no sprint API.
+  task.sprint.set is NOT supported.
   Requires @llodev/pm-tasks-core installed.
 license: MIT
 metadata:
@@ -63,9 +63,9 @@ Jira issues have:
 - **Labels** — plain strings; robust and searchable. Used to preserve human-readable estimates as `est:<slug>`.
 - **Assignee** — single account; `editJiraIssue { assignee: { accountId } }`. Jira does not support multi-assignee at the API level.
 
-**MCP transport:** Atlassian Remote MCP at Streamable-HTTP endpoint `https://mcp.atlassian.com/v1/mcp`. The SSE endpoint (`/events`) was retired 2026-06-30. All `mcp__atlassian__*` tools are unchanged; only the transport layer differs.
+**MCP server:** `https://mcp.atlassian.com/v2/mcp`. This skill names the v1 tools; a server may offer the v2 names instead, with other arguments. **When a tool named here is missing, read [`references/mcp-setup.md`](references/mcp-setup.md)** for the v2 name; do not report the operation as unsupported.
 
-**Sprint:** `task.sprint.set` is NOT supported. The Atlassian MCP exposes no agile/sprint API. The core factory returns `UNSUPPORTED_VERB` for this verb. Capacity and sprint planning are not available through this adapter.
+**Sprint:** `task.sprint.set` is NOT supported. The core factory returns `UNSUPPORTED_VERB` for this verb. Capacity and sprint planning are not available through this adapter.
 
 ## Phase 4 — Jira formatting
 
@@ -81,11 +81,7 @@ Apply the generic card from core's [`../pm-tasks-core/references/generic-card.md
 
 ## Phase 5 — MCP publish
 
-**Prerequisites:** Atlassian Remote MCP connected in your agent. Configure with Streamable-HTTP transport `https://mcp.atlassian.com/v1/mcp`. The MCP handles OAuth; the adapter never sees tokens.
-
-- **Claude Code**: `claude mcp add atlassian -s project -- npx -y @anthropic-ai/mcp-server-atlassian` (or follow Atlassian's Remote MCP setup guide for your site).
-- **Cursor / Windsurf / Cline / Roo Code**: add an MCP entry in that agent's settings JSON pointing at the same endpoint and credentials.
-- **Codex**: TOML entry under `[mcp_servers.atlassian]` in `~/.codex/config.toml`.
+**Prerequisites:** the Atlassian MCP connected in your agent. If no Atlassian tool is available, **read [`references/mcp-setup.md`](references/mcp-setup.md)** for the command of each client.
 
 Strict order: 5.1 read `.jira.json` (full file) → 5.2 preview & approval → 5.3 publish via MCP → 5.4 error handling.
 
@@ -103,7 +99,7 @@ Before calling the MCP create tool, read `config.attribution`. If `enabled === t
 
 Skip 5.2 preview & approval. Apply autonomous-mode contract from [`../pm-tasks-core/references/autonomous-mode.md`](../pm-tasks-core/references/autonomous-mode.md). Audit log entries per [`../pm-tasks-core/references/audit-log-format.md`](../pm-tasks-core/references/audit-log-format.md).
 
-Jira-specific autonomous scope: `autonomous.scope.projectKey` must match the target project in `.jira.json`. Issue transitions must be to categories already accessible in the board's workflow.
+Jira-specific autonomous scope: `autonomous.scope.projects` must list the key of the target project in `.jira.json`. Issue transitions must be to categories already accessible in the board's workflow.
 
 ### Continuous operation in multi-task loops
 

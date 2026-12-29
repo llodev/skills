@@ -16,7 +16,7 @@ Verb → MCP tool mapping for `@llodev/pm-tasks-jira`. All verbs return the core
 | `task.parent.set` (F3)   | `editJiraIssue`                                                 | `req.parentId` (issue key, e.g. `KAN-12`) → `fields.parent.key`                             | Team-managed flat parent; `parentId` validated as `/^[A-Z][A-Z0-9]+-\d+$/`; `INVALID_REQUEST` if invalid; `previousParentId` always `null` |
 | `task.estimate.set` (F7) | `getJiraIssue` (labels read) + `editJiraIssue` (labels + field) | `req.input: EstimateInput`, `req.config: EstimationConfig`                                  | Two-call sequence; `est:<slug>` label + optional native field; see [`estimation.md`](estimation.md)                                        |
 
-**F2 (`task.sprint.set`) — unsupported.** The Atlassian MCP exposes no agile/sprint API, so the core factory returns `UNSUPPORTED_VERB` for this verb (parity with SKILL.md § F2 sprint).
+**F2 (`task.sprint.set`) — unsupported.** The core factory returns `UNSUPPORTED_VERB` for this verb (parity with SKILL.md § F2 sprint).
 
 ## `task.move` — transition engine
 

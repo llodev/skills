@@ -262,6 +262,10 @@
   ],
   "pm-tasks-jira": [
     "package/CHANGELOG.md",
+    "package/LICENSE",
+    "package/README.md",
+    "package/SKILL.md",
+    "package/anti-patterns/jira.md",
     "package/dist/adapter.d.ts",
     "package/dist/adapter.d.ts.map",
     "package/dist/adapter.js",
@@ -282,15 +286,17 @@
     "package/dist/transport-jira.d.ts.map",
     "package/dist/transport-jira.js",
     "package/dist/transport-jira.js.map",
+    "package/docs/i18n/README.es-ES.md",
+    "package/docs/i18n/README.pt-BR.md",
     "package/i18n/en-US.json",
     "package/i18n/es-ES.json",
     "package/i18n/pt-BR.json",
-    "package/LICENSE",
     "package/manifest.json",
     "package/package.json",
-    "package/README.md",
-    "package/schemas/config.json",
-    "package/SKILL.md"
+    "package/references/estimation.md",
+    "package/references/mcp-setup.md",
+    "package/references/operations.md",
+    "package/schemas/config.json"
   ],
   "pm-tasks-linear": [
     "package/CHANGELOG.md",
