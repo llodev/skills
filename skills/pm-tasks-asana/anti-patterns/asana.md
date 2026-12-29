@@ -22,9 +22,9 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Asana. Authoritative formatting +
 
 **NEVER** put **Out of scope** or **Next step** into published Asana descriptions. **Why:** deferred work stays in the plan file, not in the task body.
 
-**NEVER** call `create_tasks` / `create_task_preview_v4` before the user confirms the Phase 5 preview. **Why:** creates real workspace objects without approval.
+**NEVER** call `create_tasks` before the user confirms the Phase 5 preview. **Why:** creates real workspace objects without approval.
 
-**NEVER** use `create_task_preview_v4` as the default path for a full phase card with many checklist lines. **Why:** inline subtasks cap at 5; use parent + batched `create_tasks` with `parent` instead.
+**NEVER** put unescaped plan text in `html_notes`, or tags such as `<p>`, `<br>` and `<th>`. **Why:** it is strict XML with a closed tag list; one `Promise<T>` or `R&D` rejects the whole task.
 
 **NEVER** pass custom field **display names** (e.g. `"Discovery"`, `"Medium"`) in `custom_fields` to MCP — only **field GID → option GID** pairs resolved from `.asana.json`. **Why:** the API returns 400; display names drift between Asana UI edits and the config file.
 
@@ -44,11 +44,11 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Asana. Authoritative formatting +
 
 ---
 
-## UI is the source of truth for activity attribution
+## Activity attribution
 
-The MCP's `mcp__asana__get_task` returns user-authored comments but does NOT return activity stories (creation, section moves, assignee changes, custom-field edits, follower changes). Programmatic verification of attribution is therefore incomplete by design.
+`get_task` returns comments but no activity. `get_task_stories` returns the whole feed (creation, section moves, assignee and date changes) with the author of each entry.
 
-When auditing whether an agent action was correctly attributed to the agent account (not the human account), open the task in the Asana UI and inspect the activity feed. Do not infer attribution from the MCP response.
+To check that an action was attributed to the agent account and not to the human account, read `created_by` there, or open the activity feed in the Asana UI. **NEVER** infer it from `get_task`. **Why:** it leaves out every non-comment event, so a wrong author goes unnoticed.
 
 ## Number custom fields are written in their native unit
 

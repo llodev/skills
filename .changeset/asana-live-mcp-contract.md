@@ -14,3 +14,5 @@ The first live run of the adapter against Asana's hosted MCP server showed that 
 `SKILL.md` and `references/operations.md` named the same wrong arguments and are corrected. They also said to put `**Section**` labels in a plain-text field, where the asterisks show; MCP publish now uses `html_notes`. The config schema accepts the `openSectionAlias`, `wipSectionAlias` and `doneSectionAlias` defaults that `task.move` documents; it used to reject them. The setup instructions no longer point at `claude-ai-asana-mcp`, an npm package that does not exist; they use Asana's hosted server, `https://mcp.asana.com/v2/mcp`.
 
 The transport tests now run on responses captured from the live server.
+
+`SKILL.md` is reorganized: each mode lists the files it must read and the ones to skip, client setup moved to `references/mcp-setup.md`, and there is a table of what to do when a write fails. It no longer cites a `PARTIAL_CREATE` code that the core contract does not have, and it says that `get_task_stories` returns the activity feed. The skill no longer activates on the bare word "publish".

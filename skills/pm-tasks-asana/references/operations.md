@@ -66,7 +66,7 @@ Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifec
 
 Accept, in order:
 
-1. Full Asana permalink (`https://app.asana.com/0/<project>/<task>`).
+1. Full Asana permalink: `https://app.asana.com/1/<workspace>/project/<project>/task/<task>`, or the older `https://app.asana.com/0/<project>/<task>`. The task GID is the last number in the path.
 2. Bare GID (numeric string).
 3. Alias from `.asana.json` `taskAliases[]`.
 4. `clientToken` match in audit log (most recent).

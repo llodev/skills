@@ -154,6 +154,7 @@
     "package/i18n/pt-BR.json",
     "package/manifest.json",
     "package/package.json",
+    "package/references/mcp-setup.md",
     "package/references/operations.md",
     "package/schemas/config.json"
   ],
