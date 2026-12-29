@@ -312,9 +312,8 @@ export async function runFlow(deps: InitDeps = {}): Promise<Record<string, unkno
       printInstructions([
         "pm-tasks-jira init requires Atlassian credentials.",
         "Set ATLASSIAN_API_TOKEN, ATLASSIAN_EMAIL and ATLASSIAN_SITE environment variables",
-        "(ATLASSIAN_SITE = your Jira host, e.g. your-team.atlassian.net),",
-        "or run this init from an agent session with the Atlassian MCP configured.",
-        "Atlassian MCP endpoint: https://mcp.atlassian.com/v2/mcp",
+        "(ATLASSIAN_SITE = your Jira host, e.g. your-team.atlassian.net).",
+        "Create a token at https://id.atlassian.com/manage-profile/security/api-tokens",
       ]);
       process.exit(1);
     }

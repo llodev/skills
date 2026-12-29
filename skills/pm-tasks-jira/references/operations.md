@@ -2,21 +2,23 @@
 
 Verb → MCP tool mapping for `@llodev/pm-tasks-jira`. All verbs return the core result envelope; see [`../../pm-tasks-core/references/contract.md`](../../pm-tasks-core/references/contract.md) § Result envelope.
 
+> Tool arguments below are the ones the typed adapter sends. They are not confirmed against a live server. The input schema that the server offers wins; see [`mcp-setup.md`](mcp-setup.md).
+
 ## Verb → MCP tool
 
-| Core verb                | Jira MCP tool (`mcp__atlassian__*`)                             | Request arg(s)                                                                              | Notes                                                                                                                                      |
-| ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `task.create`            | `createJiraIssue`                                               | `cloudId`, `projectKey`, `issueTypeName`, `summary`, `description`                          | `issueTypeName` from `issueTypes.task` in `.jira.json`; clientToken embedded as `[ct:<token>]` in description body                         |
-| `task.move`              | `getTransitionsForJiraIssue` → `transitionJiraIssue`            | `req.targetListOrSectionId` = category key (`"new"` / `"indeterminate"` / `"done"`)         | Two-call transition engine; locale-safe via category matching                                                                              |
-| `checklist.check`        | `createJiraIssue` (Subtask) + `transitionJiraIssue`             | complete: `req.itemId` = Subtask summary text; incomplete: `req.itemId` = Subtask issue key | Complete: create Subtask with `parent=req.taskId`, then transition to `"done"`; Incomplete: transition subtask to `"new"`                  |
-| `task.close`             | `getTransitionsForJiraIssue` → `transitionJiraIssue`            | `req.taskId` = issue key                                                                    | Hardcoded `"done"` category; same engine as `task.move`                                                                                    |
-| `task.due-date.set`      | `editJiraIssue`                                                 | `req.dueAt` (ISO 8601) → `fields.duedate` (YYYY-MM-DD)                                      | Subtask → error-driven `NOT_APPLICABLE` (no pre-read); `dueAt` must be ≥10 chars or `INVALID_REQUEST`                                      |
-| `task.assignee.add`      | `lookupJiraAccountId` (conditional) + `editJiraIssue`           | `req.userId` = display name / email / accountId                                             | accountId fast-path: if `userId` matches `ACCOUNT_ID_RE` → skip lookup; `editJiraIssue { assignee: { accountId } }`                        |
-| `task.comment.add`       | `addCommentToJiraIssue`                                         | `req.text` → `body`; `markdown: true` (load-bearing)                                        | `markdown: true` is REQUIRED — Atlassian MCP renders as ADF when `false`                                                                   |
-| `task.parent.set` (F3)   | `editJiraIssue`                                                 | `req.parentId` (issue key, e.g. `KAN-12`) → `fields.parent.key`                             | Team-managed flat parent; `parentId` validated as `/^[A-Z][A-Z0-9]+-\d+$/`; `INVALID_REQUEST` if invalid; `previousParentId` always `null` |
-| `task.estimate.set` (F7) | `getJiraIssue` (labels read) + `editJiraIssue` (labels + field) | `req.input: EstimateInput`, `req.config: EstimationConfig`                                  | Two-call sequence; `est:<slug>` label + optional native field; see [`estimation.md`](estimation.md)                                        |
+| Core verb           | Jira MCP tool (`mcp__atlassian__*`)                             | Request arg(s)                                                                              | Notes                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `task.create`       | `createJiraIssue`                                               | `cloudId`, `projectKey`, `issueTypeName`, `summary`, `description`                          | `issueTypeName` from `issueTypes.task` in `.jira.json`; clientToken embedded as `[ct:<token>]` in description body                         |
+| `task.move`         | `getTransitionsForJiraIssue` → `transitionJiraIssue`            | `req.targetListOrSectionId` = category key (`"new"` / `"indeterminate"` / `"done"`)         | Two-call transition engine; locale-safe via category matching                                                                              |
+| `checklist.check`   | `createJiraIssue` (Subtask) + `transitionJiraIssue`             | complete: `req.itemId` = Subtask summary text; incomplete: `req.itemId` = Subtask issue key | Complete: create Subtask with `parent=req.taskId`, then transition to `"done"`; Incomplete: transition subtask to `"new"`                  |
+| `task.close`        | `getTransitionsForJiraIssue` → `transitionJiraIssue`            | `req.taskId` = issue key                                                                    | Hardcoded `"done"` category; same engine as `task.move`                                                                                    |
+| `task.due-date.set` | `editJiraIssue`                                                 | `req.dueAt` (ISO 8601) → `fields.duedate` (YYYY-MM-DD)                                      | Subtask → error-driven `NOT_APPLICABLE` (no pre-read); `dueAt` must be ≥10 chars or `INVALID_REQUEST`                                      |
+| `task.assignee.add` | `lookupJiraAccountId` (conditional) + `editJiraIssue`           | `req.userId` = display name / email / accountId                                             | accountId fast-path: if `userId` matches `ACCOUNT_ID_RE` → skip lookup; `editJiraIssue { assignee: { accountId } }`                        |
+| `task.comment.add`  | `addCommentToJiraIssue`                                         | `req.text`, in markdown                                                                     | When the tool has a format flag, set it to markdown                                                                                        |
+| `task.parent.set`   | `editJiraIssue`                                                 | `req.parentId` (issue key, e.g. `KAN-12`) → `fields.parent.key`                             | Team-managed flat parent; `parentId` validated as `/^[A-Z][A-Z0-9]+-\d+$/`; `INVALID_REQUEST` if invalid; `previousParentId` always `null` |
+| `task.estimate.set` | `getJiraIssue` (labels read) + `editJiraIssue` (labels + field) | `req.input: EstimateInput`, `req.config: EstimationConfig`                                  | Two-call sequence; `est:<slug>` label + optional native field; see [`estimation.md`](estimation.md)                                        |
 
-**F2 (`task.sprint.set`) — unsupported.** The core factory returns `UNSUPPORTED_VERB` for this verb (parity with SKILL.md § F2 sprint).
+**`task.sprint.set` is unsupported.** The core factory returns `UNSUPPORTED_VERB`.
 
 ## `task.move` — transition engine
 
@@ -50,7 +52,7 @@ The SKILL / adapter layer is responsible for passing the correct value in `req.i
 
 Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifecycle-fidelity.md`](../../pm-tasks-core/references/lifecycle-fidelity.md) for Jira. **Create** is typed; **start** and **close** are interpretive guidance. Jira separates plan from actual **natively**, so close is free — the same native-timestamp pattern as Asana (and the opposite of Trello's overwrite).
 
-**Create (typed).** The core `TaskCreateRequest.dueDate` (ISO 8601) maps to `duedate` (`YYYY-MM-DD`) on `createJiraIssue` — wired in the typed transport (`src/transport-jira.ts` `taskCreate`). `duedate` is **not applicable on Subtasks**; `taskCreate` always creates a task-type issue (never a Subtask), so the not-applicable-on-Subtasks constraint never bites this path. The remaining create-time fields stay on the SKILL-orchestrated Phase 4/5 path (they need `.jira.json` resolution the config-free typed mapping does not do):
+**Create (typed).** The core `TaskCreateRequest.dueDate` (ISO 8601) maps to `duedate` (`YYYY-MM-DD`) on `createJiraIssue` — wired in the typed adapter. `duedate` is **not applicable on Subtasks**; `taskCreate` always creates a task-type issue (never a Subtask), so the not-applicable-on-Subtasks constraint never bites this path. The remaining create-time fields stay on the SKILL-orchestrated Phase 4/5 path (they need `.jira.json` resolution the config-free typed mapping does not do):
 
 | Core create field | Jira mapping                                            | Where                                               |
 | ----------------- | ------------------------------------------------------- | --------------------------------------------------- |
@@ -59,7 +61,7 @@ Implements the cross-adapter principle in [`../../pm-tasks-core/references/lifec
 | `labels`          | `labels[]`                                              | SKILL Phase 4/5, config-aware                       |
 | `priority`        | `priority` field if configured; else NOT_APPLICABLE     | SKILL Phase 4/5, if configured                      |
 
-**Start (move → WIP).** Jira has **no wired start-date field** in this adapter. The WIP move transitions the issue to the `indeterminate` status category (`task.move(key, "indeterminate")`) but stamps no date. A custom "start date" field could be written via `editJiraIssue` if a team configures one — this is an **optional, documented increment, not implemented** in this program.
+**Start (move → WIP).** Jira has **no wired start-date field** in this adapter. The WIP move transitions the issue to the `indeterminate` status category (`task.move(key, "indeterminate")`) but stamps no date. A custom "start date" field could be written via `editJiraIssue` if a team configures one — this is an **not implemented**.
 
 **Close (native — no overwrite).** Transition to the `done` category (`task.close` / `task.move(key, "done")`). Jira stamps `resolutiondate` server-side automatically — that is the **actual** completion. Leave `duedate` untouched: it stays = the **plan**, giving a planned-vs-actual comparison for free. **Never overwrite `duedate` at close** on Jira (unlike Trello, which has no auto timestamp). `resolutiondate` is read-only from the adapter's perspective — the adapter never writes it.
 
@@ -85,14 +87,14 @@ Accept, in order:
 
 ## Result envelope — Jira-specific `details`
 
-| Verb                     | `details` fields                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| `task.create`            | `{ id: "<key>", url?: string }`                                                           |
-| `task.move`              | `{ previousListOrSectionId: null, newListOrSectionId: "<statusId>" }`                     |
-| `checklist.check`        | `{ previousState: "incomplete" or "complete", newState: "complete" or "incomplete" }`     |
-| `task.close`             | `{ closed: true, movedToListOrSectionId: "<statusId>" }`                                  |
-| `task.due-date.set`      | `{ previousDueAt: null, newDueAt: "YYYY-MM-DD" }`                                         |
-| `task.assignee.add`      | `{ added: true, currentAssigneeIds: ["<accountId>"] }`                                    |
-| `task.comment.add`       | `{ commentId: "<id>", postedAt: "<ISO8601>" }`                                            |
-| `task.parent.set` (F3)   | `{ previousParentId: null, newParentId: "<issueKey>" }`                                   |
-| `task.estimate.set` (F7) | `{ normalized: NormalizedEstimate, fieldWritten: "<fieldId>" \| "timetracking" \| null }` |
+| Verb                | `details` fields                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| `task.create`       | `{ id: "<key>", url?: string }`                                                           |
+| `task.move`         | `{ previousListOrSectionId: null, newListOrSectionId: "<statusId>" }`                     |
+| `checklist.check`   | `{ previousState: "incomplete" or "complete", newState: "complete" or "incomplete" }`     |
+| `task.close`        | `{ closed: true, movedToListOrSectionId: "<statusId>" }`                                  |
+| `task.due-date.set` | `{ previousDueAt: null, newDueAt: "YYYY-MM-DD" }`                                         |
+| `task.assignee.add` | `{ added: true, currentAssigneeIds: ["<accountId>"] }`                                    |
+| `task.comment.add`  | `{ commentId: "<id>", postedAt: "<ISO8601>" }`                                            |
+| `task.parent.set`   | `{ previousParentId: null, newParentId: "<issueKey>" }`                                   |
+| `task.estimate.set` | `{ normalized: NormalizedEstimate, fieldWritten: "<fieldId>" \| "timetracking" \| null }` |

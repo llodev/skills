@@ -10,4 +10,6 @@ Ship the files the skill points at, and connect the right Atlassian server
 - The config schema accepts the `attribution` block that the skill reads. Until now a config with it was invalid.
 - The autonomous scope is documented under its real name, `autonomous.scope.projects`.
 
-**Known limitation:** the typed adapter (`@llodev/pm-tasks-jira/adapter`) still calls the v1 tools. On a server that offers only v2, `task.create`, `task.move`, `checklist.check`, `task.close` and `task.comment.add` fail. Use the skill from your agent there.
+- `init` no longer says that it can run through the MCP. It uses the Jira REST API and needs the three `ATLASSIAN_*` variables.
+
+**Known limitation:** the typed adapter (`@llodev/pm-tasks-jira/adapter`) still calls the v1 tools, and its arguments were never confirmed against a live server. On v2, `task.create`, `task.move`, `checklist.check`, `task.close` and `task.comment.add` fail, and other writes may fail too. Use the skill from your agent there.

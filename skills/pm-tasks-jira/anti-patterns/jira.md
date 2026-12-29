@@ -25,7 +25,7 @@ Apply when Phase 4 / Phase 5 / Phase 5b target Jira. Authoritative formatting + 
 
 **NEVER set `duedate` or `priority` on a Subtask.** These fields are not applicable on Subtask issue types. Attempting to set them results in a Jira API error. The transport returns `NOT_APPLICABLE` for `task.due-date.set` on Subtasks — do not retry with a workaround.
 
-**NEVER call `addCommentToJiraIssue` without `markdown: true`.** The Atlassian MCP renders the comment body as ADF (Atlassian Document Format) when `markdown` is `false` or absent. Markdown input from the SKILL layer becomes garbled ADF. `markdown: true` is load-bearing and must always be passed.
+**NEVER send a comment as raw ADF.** Send markdown. When the comment tool has a format flag, set it to markdown; without it the text can show up garbled.
 
 **NEVER document or append a description footer for estimates.** Jira descriptions are ADF; programmatic modification of ADF is fragile and not attempted. The `task.estimate.set` verb preserves the human-readable estimate as an `est:<slug>` label on the issue — not in the description. See [`references/estimation.md`](../references/estimation.md) for the label strategy.
 

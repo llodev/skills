@@ -24,8 +24,17 @@ This skill names the v1 tools. Look at the tools the server offers and, when it 
 | `addCommentToJiraIssue`                                       | `addOrEditJiraIssueComment`                    |
 | `createJiraIssue` with `issueTypeName`, `assignee_account_id` | `createJiraIssue` with `issueType`, `assignee` |
 
-`getJiraIssue`, `editJiraIssue`, `transitionJiraIssue`, `lookupJiraAccountId`, `getJiraIssueTypeMetaWithFields` and `getAccessibleAtlassianResources` keep their names. Other arguments may differ too: **on v2, read the tool's input schema before the call and do not copy the arguments from this skill.** Some clients show only the main tools and a `discover` tool; find the others through it, or connect `https://mcp.atlassian.com/v2/mcp?tools=all`.
+These keep their names: `getJiraIssue`, `editJiraIssue`, `transitionJiraIssue`, `searchJiraIssuesUsingJql`, `lookupJiraAccountId`, `getJiraIssueTypeMetaWithFields`, `getAccessibleAtlassianResources` and `atlassianUserInfo`.
 
-## The typed adapter needs the v1 tools
+**Read the input schema before the call, on both versions.** Arguments differ from this skill: Atlassian's own examples use `issueIdOrKey` and `commentBody`, for example.
 
-`createAdapter` from `@llodev/pm-tasks-jira/adapter` calls the v1 names and arguments. On a server that offers only v2, `task.create`, `task.move`, `checklist.check`, `task.close` and `task.comment.add` fail. Use the agent modes there, with the table above.
+## A tool that is not in the list
+
+By default v2 shows only the main tools. `listJiraIssueTransitions`, which every move and close needs, and `lookupJiraAccountId` are not among them. Do one of these:
+
+- Call `discover` with a verb and an object, such as "list issue transitions". Then run the operation it returns through `executeRead` for a read, `executeWrite` for a write or `executeDestructive` for a deletion, with `cloudId` as a top-level argument. Do not call the discovered name directly.
+- Or connect `https://mcp.atlassian.com/v2/mcp?tools=all`, which shows every tool.
+
+## The typed adapter
+
+`createAdapter` from `@llodev/pm-tasks-jira/adapter` calls the v1 tool names, and its arguments were never confirmed against a live server. On v2, creating, moving, closing and commenting fail, and other writes may fail too. Test it on a sample project before you rely on it, or use the agent modes.

@@ -47,11 +47,11 @@ For any MCP-capable agent (Claude Code, Cursor, Codex, Windsurf, Cline, Roo Code
 In Claude Code, verify with `claude mcp list` — `atlassian` should appear as authenticated.
 
 > [!NOTE]
-> The typed adapter (`@llodev/pm-tasks-jira/adapter`) still calls the v1 tool names. On a server that offers only the v2 tools, creating, moving, closing and commenting on an issue fail; use the skill from your agent instead. Names and details in [`references/mcp-setup.md`](references/mcp-setup.md).
+> The typed adapter (`@llodev/pm-tasks-jira/adapter`) still calls the v1 tool names, and its arguments were never confirmed against a live server. On v2, creating, moving, closing and commenting on an issue fail, and other writes may fail too; use the skill from your agent instead. Names and details in [`references/mcp-setup.md`](references/mcp-setup.md).
 
 ## Setup the config
 
-The `init` script enumerates your Atlassian site, project, issue types, and Story Points field, then writes a `.jira.json`. Run it from within an agent session that already has the Atlassian MCP connected, or standalone with an API token. For the standalone path, create a token at https://id.atlassian.com/manage-profile/security/api-tokens, then:
+The `init` script enumerates your Atlassian site, project, issue types, and Story Points field, then writes a `.jira.json`. It uses the Jira REST API, not the MCP. Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens, then:
 
 ```bash
 export ATLASSIAN_API_TOKEN=...
