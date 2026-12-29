@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { generateSession } from "./session.js";
-import { resolveDataDir } from "../audit.js";
+import { appendAuditEntry, resolveDataDir } from "../audit.js";
+import { autonomousRefusal } from "./autonomous.js";
 import type {
   Transport,
   TransportResult,
@@ -76,6 +77,11 @@ export interface CreateRuntimeOptions {
   session?: string;
   /** Optional locale hint (forwarded from .<tool>.json locale field for narration). */
   language?: string;
+  /**
+   * Enforce the `autonomous` block of the config: `enabled` and `allow`. Also on when
+   * LLODEV_PM_TASKS_AUTONOMOUS=1, and `false` here does not turn that off.
+   */
+  autonomous?: boolean;
 }
 
 /**
@@ -141,24 +147,50 @@ export async function createCoreRuntime(opts: CreateRuntimeOptions): Promise<Run
   // Internal context — verb handlers close over this.
   const ctx: RuntimeContext = { config, transport, session, auditLogPath, tool, language };
 
-  // 4. Return Runtime — 7 existing + 3 optional verb handlers wired (Phase 1 T5 complete).
-  //    F3 + F7 + F10 use optional-transport guard: UNSUPPORTED_VERB when adapter omits the method.
+  const autonomous = opts.autonomous === true || process.env.LLODEV_PM_TASKS_AUTONOMOUS === "1";
+
+  // 4. In autonomous mode, a refused verb never reaches the transport; the refusal is audited.
+  const verb =
+    <Req, Res>(
+      name: string,
+      handler: (req: Req, ctx: RuntimeContext) => Promise<TransportResult<Res>>,
+    ) =>
+    async (req: Req): Promise<TransportResult<Res>> => {
+      const refusal = autonomous ? autonomousRefusal(config, name) : null;
+      if (!refusal) return handler(req, ctx);
+      await appendAuditEntry(
+        {
+          ts: new Date().toISOString(),
+          verb: name,
+          tool,
+          ok: false,
+          session,
+          code: refusal.code,
+        },
+        { logPath: auditLogPath },
+      );
+      return refusal;
+    };
+
+  // The last three are optional on Transport: UNSUPPORTED_VERB when the adapter omits them.
+  const unsupported = () =>
+    Promise.resolve({ ok: false as const, code: "UNSUPPORTED_VERB" as const });
   return {
-    taskCreate: (req) => taskCreateHandler(req, ctx),
-    taskMove: (req) => taskMoveHandler(req, ctx),
-    checklistCheck: (req) => checklistCheckHandler(req, ctx),
-    taskClose: (req) => taskCloseHandler(req, ctx),
-    taskDueDateSet: (req) => taskDueDateSetHandler(req, ctx),
-    taskAssigneeAdd: (req) => taskAssigneeAddHandler(req, ctx),
-    taskCommentAdd: (req) => taskCommentAddHandler(req, ctx),
+    taskCreate: verb("task.create", taskCreateHandler),
+    taskMove: verb("task.move", taskMoveHandler),
+    checklistCheck: verb("checklist.check", checklistCheckHandler),
+    taskClose: verb("task.close", taskCloseHandler),
+    taskDueDateSet: verb("task.due-date.set", taskDueDateSetHandler),
+    taskAssigneeAdd: verb("task.assignee.add", taskAssigneeAddHandler),
+    taskCommentAdd: verb("task.comment.add", taskCommentAddHandler),
     taskParentSet: transport.taskParentSet
-      ? (req) => taskParentSetHandler(req, ctx)
-      : (_req) => Promise.resolve({ ok: false as const, code: "UNSUPPORTED_VERB" as const }),
+      ? verb("task.parent.set", taskParentSetHandler)
+      : unsupported,
     taskEstimateSet: transport.taskEstimateSet
-      ? (req) => taskEstimateSetHandler(req, ctx)
-      : (_req) => Promise.resolve({ ok: false as const, code: "UNSUPPORTED_VERB" as const }),
+      ? verb("task.estimate.set", taskEstimateSetHandler)
+      : unsupported,
     taskSprintSet: transport.taskSprintSet
-      ? (req) => taskSprintSetHandler(req, ctx)
-      : (_req) => Promise.resolve({ ok: false as const, code: "UNSUPPORTED_VERB" as const }),
+      ? verb("task.sprint.set", taskSprintSetHandler)
+      : unsupported,
   };
 }

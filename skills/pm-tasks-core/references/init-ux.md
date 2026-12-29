@@ -17,8 +17,8 @@ Default highlight: `local` if inside a git repo, `global` otherwise.
 Adapter probes the tool's MCP with the lightest read operation:
 
 - Trello → `list_boards`
-- Asana → `list_workspaces`
-- Linear → `viewer`
+- Asana → `get_me`
+- Linear → `GetCurrentUser`
 - Notion → `users.me`
 - ...
 
