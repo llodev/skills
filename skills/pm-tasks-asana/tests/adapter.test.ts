@@ -4,6 +4,9 @@ import path from "node:path";
 import os from "node:os";
 import { createAdapter } from "../src/adapter.js";
 import type { McpCaller } from "../src/transport-asana.js";
+import { mcpFixture } from "./helpers/mcp-stub.js";
+
+const UPDATED = mcpFixture("update_tasks.updated");
 
 interface CallRecord {
   tool: string;
@@ -22,7 +25,11 @@ beforeEach(async () => {
   logDir = path.join(tmpDir, "logs");
   await writeFile(
     configPath,
-    JSON.stringify({ tool: "asana", projects: [{ id: "p1", name: "P" }] }),
+    JSON.stringify({
+      tool: "asana",
+      projects: [{ id: "p1", name: "P", alias: "p" }],
+      sections: [{ id: "s2", alias: "wip", projectAlias: "p" }],
+    }),
     "utf8",
   );
   originalLogDir = process.env.LLODEV_PM_TASKS_LOG_DIR;
@@ -91,7 +98,8 @@ describe("createAdapter (asana) — verb dispatch", () => {
         [
           "mcp__claude_ai_Asana__create_tasks",
           {
-            tasks: [{ gid: "task1", permalink_url: "https://app.asana.com/0/p1/task1" }],
+            data: [{ gid: "task1", permalink_url: "https://app.asana.com/0/p1/task1" }],
+            failed: [],
           },
         ],
       ]),
@@ -109,7 +117,7 @@ describe("createAdapter (asana) — verb dispatch", () => {
   });
 
   it("taskMove dispatches to mcp__claude_ai_Asana__update_tasks", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskMove({
       taskId: "task1",
@@ -117,11 +125,15 @@ describe("createAdapter (asana) — verb dispatch", () => {
     });
     expect(mcpCalls).toHaveLength(1);
     expect(mcpCalls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
+    // The project comes from the section's entry in .asana.json.
+    expect(mcpCalls[0].args).toEqual({
+      tasks: [{ task: "task1", add_projects: [{ project_id: "p1", section_id: "s2" }] }],
+    });
     expect(result.ok).toBe(true);
   });
 
   it("checklistCheck dispatches to mcp__claude_ai_Asana__update_tasks", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.checklistCheck({
       taskId: "task1",
@@ -135,7 +147,7 @@ describe("createAdapter (asana) — verb dispatch", () => {
   });
 
   it("taskClose dispatches ONLY to mcp__claude_ai_Asana__update_tasks (single call)", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskClose({ taskId: "task1" });
     expect(mcpCalls).toHaveLength(1);
@@ -144,7 +156,7 @@ describe("createAdapter (asana) — verb dispatch", () => {
   });
 
   it("taskDueDateSet dispatches to mcp__claude_ai_Asana__update_tasks with due_on YYYY-MM-DD", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskDueDateSet({
       taskId: "task1",
@@ -152,13 +164,13 @@ describe("createAdapter (asana) — verb dispatch", () => {
     });
     expect(mcpCalls).toHaveLength(1);
     expect(mcpCalls[0].tool).toBe("mcp__claude_ai_Asana__update_tasks");
-    const args = mcpCalls[0].args as { updates: Array<{ due_on?: string }> };
-    expect(args.updates[0].due_on).toBe("2026-06-22");
+    const args = mcpCalls[0].args as { tasks: Array<{ due_on?: string }> };
+    expect(args.tasks[0].due_on).toBe("2026-06-22");
     expect(result.ok).toBe(true);
   });
 
   it("taskDueDateSet rejects malformed dueAt with INVALID_REQUEST without calling MCP", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskDueDateSet({
       taskId: "task1",
@@ -170,7 +182,7 @@ describe("createAdapter (asana) — verb dispatch", () => {
   });
 
   it("taskAssigneeAdd dispatches to mcp__claude_ai_Asana__update_tasks", async () => {
-    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", {}]]));
+    const mcp = makeMcp(new Map([["mcp__claude_ai_Asana__update_tasks", UPDATED]]));
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskAssigneeAdd({ taskId: "task1", userId: "u1" });
     expect(mcpCalls).toHaveLength(1);
@@ -180,9 +192,7 @@ describe("createAdapter (asana) — verb dispatch", () => {
 
   it("taskCommentAdd dispatches to mcp__claude_ai_Asana__add_comment and writes audit log to env-overridden dir", async () => {
     const mcp = makeMcp(
-      new Map([
-        ["mcp__claude_ai_Asana__add_comment", { gid: "comm1", created_at: "2026-06-22T20:00:00Z" }],
-      ]),
+      new Map([["mcp__claude_ai_Asana__add_comment", mcpFixture("add_comment.created")]]),
     );
     const runtime = await createAdapter({ configPath, mcp });
     const result = await runtime.taskCommentAdd({ taskId: "task1", text: "hello" });

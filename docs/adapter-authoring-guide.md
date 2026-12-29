@@ -12,10 +12,10 @@ Writes come first because that is where a wrong shape costs the most: the write 
 
 ## What an adapter's tests must have
 
-| Half             | What it is                                                                             | Why                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Request guard    | The allowed argument keys of every tool the adapter calls, copied from the live schema | The real schemas set `additionalProperties: false`: a wrong key is fatal, not ignored   |
-| Response capture | The verbatim response of every call the adapter makes, captured live and sanitized     | The transport is tested against what the server sends, not against what someone assumed |
+| Half             | What it is                                                                             | Why                                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Request guard    | The allowed argument keys of every tool the adapter calls, copied from the live schema | A wrong key is either fatal (`additionalProperties: false`) or silently dropped (Asana, inside `tasks[]`) |
+| Response capture | The verbatim response of every call the adapter makes, captured live and sanitized     | The transport is tested against what the server sends, not against what someone assumed                   |
 
 Both come from `@llodev/pm-tasks-testkit`; do not copy the helpers into the adapter.
 
@@ -57,4 +57,4 @@ Captures are frozen. They catch a wrong assumption made while writing the transp
 
 ## Adapters that predate this rule
 
-Asana, Jira, Linear and Trello each lack at least one half: the coverage table in [`roadmap.md` §3](roadmap.md#3-next-p0--transport-conformance-proposed) says which. Trello has live-captured shapes, written inline in its tests, and no request guard; Jira and Linear guard one tool's keys and have no live capture; Asana has neither. Do not backfill them in bulk. When one is next touched, start with a short live dogfood of its write verbs, capture the shapes during it and move that adapter to the testkit helpers.
+Jira, Linear and Trello each lack at least one half: the coverage table in [`roadmap.md` §3](roadmap.md#3-next-p0--transport-conformance-proposed) says which. Trello has live-captured shapes, written inline in its tests, and no request guard; Jira and Linear guard one tool's keys and have no live capture. Do not backfill them in bulk. When one is next touched, start with a short live dogfood of its write verbs, capture the shapes during it and move that adapter to the testkit helpers.

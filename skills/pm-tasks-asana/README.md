@@ -69,13 +69,13 @@ The `init` prompt prints the absolute path it will write to, so you always see e
 
 ## Use
 
-| Prompt example                                                   | What the agent does                                                   |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `"publish this plan as Asana tasks"`                             | Phase 5 publish — parent + subtasks + custom fields in one batch      |
-| `"check subtask 3 on task X in Asana"`                           | Phase 6 CRUD — `checklist.check` on the subtask                       |
-| `"close task Y"`                                                 | Phase 6 CRUD — `task.close` (moves to close section + sets completed) |
-| `"comment on task X: shipped"`                                   | Phase 6 CRUD — `task.comment.add`                                     |
-| `"[autonomous] create task in asana from plan @docs/plans/X.md"` | Phase 5b autonomous (requires `autonomous.enabled: true`)             |
+| Prompt example                                                   | What the agent does                                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `"publish this plan as Asana tasks"`                             | Phase 5 publish — parent + subtasks + custom fields in one batch          |
+| `"check subtask 3 on task X in Asana"`                           | Phase 6 CRUD — `checklist.check` on the subtask                           |
+| `"close task Y"`                                                 | Phase 6 CRUD — `task.close` (sets completed; the section does not change) |
+| `"comment on task X: shipped"`                                   | Phase 6 CRUD — `task.comment.add`                                         |
+| `"[autonomous] create task in asana from plan @docs/plans/X.md"` | Phase 5b autonomous (requires `autonomous.enabled: true`)                 |
 
 ## Asana-specific notes
 
@@ -85,7 +85,7 @@ The `init` prompt prints the absolute path it will write to, so you always see e
 > [!WARNING]
 > **Custom fields do NOT inherit by default** — list field IDs in `subtaskDefaults.inheritParentFields` so the adapter copies them from parent to subtasks at create time.
 
-- **Assignee is a single field** — use `task.assignee.add` to add followers; the primary assignee replaces on conflict.
+- **Assignee is a single field** — `task.assignee.add` sets it and replaces the current assignee. Followers are separate (`add_followers`).
 - **MCP `get_task` doesn't return activity stories** — the Asana UI activity feed is the source of truth for attribution audits. See [`anti-patterns/asana.md`](./anti-patterns/asana.md).
 - **Lifecycle fidelity:** `task.create` writes the plan due-date to `due_on`; moving a task to WIP stamps `start_on` (re-sending `due_on`, as the MCP requires); at `task.close`, Asana's native `completed_at` records the actual completion timestamp and `due_on` (the plan) is **never overwritten**. See [`references/operations.md`](./references/operations.md) § Temporal handling and [`pm-tasks-core`'s lifecycle-fidelity reference](../pm-tasks-core/references/lifecycle-fidelity.md).
 

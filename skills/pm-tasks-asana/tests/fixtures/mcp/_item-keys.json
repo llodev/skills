@@ -1,0 +1,43 @@
+{
+  "create_tasks": [
+    "approval_status",
+    "assignee",
+    "assignee_section",
+    "completed",
+    "custom_fields",
+    "due_at",
+    "due_on",
+    "followers",
+    "html_notes",
+    "name",
+    "notes",
+    "parent",
+    "project_id",
+    "resource_subtype",
+    "section_id",
+    "start_at",
+    "start_on"
+  ],
+  "update_tasks": [
+    "add_dependencies",
+    "add_dependents",
+    "add_followers",
+    "add_projects",
+    "approval_status",
+    "assignee",
+    "assignee_section",
+    "completed",
+    "custom_fields",
+    "due_on",
+    "html_notes",
+    "name",
+    "notes",
+    "parent",
+    "remove_dependencies",
+    "remove_dependents",
+    "remove_followers",
+    "remove_projects",
+    "start_on",
+    "task"
+  ]
+}

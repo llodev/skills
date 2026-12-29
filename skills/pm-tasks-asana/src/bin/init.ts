@@ -19,6 +19,7 @@ import {
   interpolate,
 } from "@llodev/pm-tasks-core/init-lib";
 import type { StringsTable } from "@llodev/pm-tasks-core/init-lib";
+import { ASANA_VERBS } from "../verbs.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -438,7 +439,7 @@ async function run(): Promise<void> {
   if (wantAuto) {
     out.autonomous = {
       enabled: false,
-      allow: ["task.create", "checklist.check", "task.close", "task.comment.add"],
+      allow: [...ASANA_VERBS],
       scope: {
         projects: out.projects.map((p) => p.id),
         sections: out.sections.map((s) => s.id),

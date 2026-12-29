@@ -147,6 +147,10 @@
     "package/dist/transport-asana.d.ts.map",
     "package/dist/transport-asana.js",
     "package/dist/transport-asana.js.map",
+    "package/dist/verbs.d.ts",
+    "package/dist/verbs.d.ts.map",
+    "package/dist/verbs.js",
+    "package/dist/verbs.js.map",
     "package/docs/i18n/README.es-ES.md",
     "package/docs/i18n/README.pt-BR.md",
     "package/i18n/en-US.json",
@@ -154,6 +158,7 @@
     "package/i18n/pt-BR.json",
     "package/manifest.json",
     "package/package.json",
+    "package/references/mcp-setup.md",
     "package/references/operations.md",
     "package/schemas/config.json"
   ],
