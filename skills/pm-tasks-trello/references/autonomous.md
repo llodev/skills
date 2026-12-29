@@ -13,14 +13,19 @@ Supplements [`skills/pm-tasks-core/references/autonomous-mode.md`](../../pm-task
 ```json
 "autonomous": {
   "enabled": false,
-  "allow": ["task.create", "task.move", "checklist.check", "task.close", "task.comment.add"],
-  "scope": { "boards": [], "lists": [] },
+  "allow": [
+    "task.create", "task.move", "task.close", "task.due-date.set", "task.assignee.add",
+    "task.comment.add", "checklist.check", "trello.task.batch-create-with-checklists"
+  ],
+  "scope": { "boards": ["<board-id>"], "lists": ["<list-id>"] },
   "rateLimit": { "writesPerMinute": 30, "commentsPerMinute": 10 },
   "auditLog": "~/.local/share/llodev/pm-tasks/trello/audit.log"
 }
 ```
 
-Note `enabled: false` and empty `scope.*` — user must explicitly turn on AND populate scope. Init prints a warning explaining why.
+`init` lists every verb and fills `scope` with the boards and lists you picked. It writes `enabled: false`: review the block, remove what you do not want, then turn it on.
+
+The multi-task loop needs `task.move`, `task.comment.add`, `task.close` and `checklist.check`. Without one of them each card is left half updated. The batch create also needs `task.create`, because it creates every card through that verb.
 
 ## Audit log entries — verb-specific shape
 

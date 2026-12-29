@@ -19,6 +19,7 @@ import {
   interpolate,
 } from "@llodev/pm-tasks-core/init-lib";
 import type { StringsTable } from "@llodev/pm-tasks-core/init-lib";
+import { TRELLO_VERBS } from "../verbs.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -338,7 +339,7 @@ async function run(): Promise<void> {
   if (wantAuto) {
     out.autonomous = {
       enabled: false,
-      allow: ["task.create", "checklist.check", "task.close", "task.comment.add"],
+      allow: [...TRELLO_VERBS],
       scope: { boards: out.boards.map((b) => b.id), lists: out.lists.map((l) => l.id) },
       rateLimit: { writesPerMinute: 30, commentsPerMinute: 10 },
       auditLog: "~/.local/share/llodev/pm-tasks/trello/audit.log",
